@@ -1613,6 +1613,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
                   {tab === 'analytics' && (
                     <>
                       <ReportToolbar
+                        projectId={selected}
                         preset={preset}
                         range={reportRange}
                         draft={draftRange}

@@ -5,7 +5,7 @@ import { clerkConfigured } from './lib/clerk-config';
 const publicApiPaths = new Set(['/api/events', '/api/ai-crawlers', '/api/waitlist', '/api/clerk-webhook']);
 
 function isPublicApiPath(pathname: string) {
-  return publicApiPaths.has(pathname) || pathname.startsWith('/api/payment-webhooks/');
+  return publicApiPaths.has(pathname) || pathname === '/api/public/insights' || pathname.startsWith('/api/payment-webhooks/');
 }
 
 function isProtectedPage(pathname: string) {

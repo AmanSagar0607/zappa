@@ -42,6 +42,7 @@ import overview_reporting
 import ai_traffic
 from api_keys import ApiKeys
 import ai_traffic_reporting
+import share_cards
 from crawler_discovery import provider_profile
 from favicons import fetch_project_favicon
 from project_domains import normalize_project_domain
@@ -1299,6 +1300,44 @@ async def summary(project_id: str, days: int = 30, start: date | None = None, en
         country_visitors=[dict(r) for r in db.execute(text(f"SELECT COALESCE(country, :unknown) AS label, COUNT(DISTINCT visitor_id) AS count FROM {source} WHERE project_id=:id AND occurred_at>=:since AND occurred_at<:until AND name=:name AND visitor_id IS NOT NULL GROUP BY country ORDER BY count DESC LIMIT 10"), {**params,'unknown':'Unknown','name':'pageview'}).mappings()]
         event_names=[dict(r) for r in db.execute(text('SELECT name AS label, COUNT(*) AS count FROM events WHERE project_id=:id AND occurred_at>=:since AND occurred_at<:until GROUP BY name ORDER BY count DESC LIMIT 20'), params).mappings()]
         return {'metrics':metrics,'previous':previous,'series':series,'last_event_at':last_event_at,'pages':breakdown('path'),'devices':breakdown('device'),'browsers':breakdown('browser'),'operating_systems':breakdown('operating_system'),'countries':breakdown('country'),'country_visitors':country_visitors,'referrers':breakdown('referrer'),'event_names':event_names,'days':days,'filter':{'property':property,'value':value},'average_session_duration_seconds':round(sum(durations)/len(durations)) if durations else 0}
+
+
+@app.post('/api/projects/{project_id}/share-card')
+async def create_share_card(project_id: str, user=Depends(session_user)):
+    with engine.connect() as db:
+        owned(db, project_id, user['id'])
+    try:
+        token = share_cards.issue(os.getenv('SHARE_CARD_SECRET', ''), project_id, user['id'], int(time.time()))
+    except ValueError as exc:
+        raise HTTPException(503, str(exc))
+    return {'token': token, 'expires_in_days': 30}
+
+
+@app.get('/api/public/insights')
+async def public_insights(response: Response, token: str = Query(max_length=2048), days: int = 7):
+    response.headers['Cache-Control'] = 'no-store'
+    if days not in (7, 30, 90):
+        raise HTTPException(422, 'Unsupported date range')
+    try:
+        claims = share_cards.verify(os.getenv('SHARE_CARD_SECRET', ''), token)
+    except (ValueError, jwt.PyJWTError):
+        raise HTTPException(404, 'This share link is unavailable or expired')
+    if not limiter.consume('public-insights:' + claims['sub'], 120):
+        raise HTTPException(429, 'Please retry shortly', headers={'Retry-After': '60'})
+    end = now().replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    start = end - timedelta(days=days)
+    with engine.connect() as db:
+        owned(db, claims['sub'], claims['owner'])
+        params = {'id': claims['sub'], 'since': stamp(start - timedelta(days=days)), 'until': stamp(end)}
+        rows = db.execute(text("SELECT substr(occurred_at,1,10) AS day, COUNT(DISTINCT visitor_id) AS visitors, SUM(CASE WHEN name='pageview' THEN 1 ELSE 0 END) AS pageviews FROM events WHERE project_id=:id AND occurred_at>=:since AND occurred_at<:until GROUP BY substr(occurred_at,1,10) ORDER BY day"), params).mappings().all()
+        indexed = {row['day']: row for row in rows}
+        series = [{'date': (start + timedelta(days=i)).date().isoformat(),
+                   'visitors': int(indexed.get((start + timedelta(days=i)).date().isoformat(), {}).get('visitors') or 0),
+                   'pageviews': int(indexed.get((start + timedelta(days=i)).date().isoformat(), {}).get('pageviews') or 0)} for i in range(days)]
+        def totals(since, until):
+            row = db.execute(text("SELECT COUNT(DISTINCT visitor_id) AS visitors, SUM(CASE WHEN name='pageview' THEN 1 ELSE 0 END) AS pageviews FROM events WHERE project_id=:id AND occurred_at>=:since AND occurred_at<:until"), {'id': claims['sub'], 'since': stamp(since), 'until': stamp(until)}).mappings().one()
+            return {key: int(row[key] or 0) for key in ('visitors', 'pageviews')}
+        return {'metrics': totals(start, end), 'previous': totals(start - timedelta(days=days), start), 'series': series}
 
 
 @app.get('/api/projects/{project_id}/geography')
