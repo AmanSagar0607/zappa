@@ -194,11 +194,23 @@
 .projectPage .sharingLayout { grid-template-columns:minmax(0,1fr); }
 .projectPage .previewSection { min-width:0; }
 @media (min-width:1340px) {
-  .projectPage .previewSection {
+  .projectPage .previewRail {
     position:absolute;
-    inset-block-start:24px;
+    inset-block:24px 0;
     inset-inline-start:calc(100% + 12px);
-    width:min(360px,calc((100vw - 100%) / 2 - 24px));
+    width:min(300px,calc((100vw - 100%) / 2 - 24px));
   }
-  .projectPage .previewSection .previewCanvas { min-height:0; }
+  .projectPage .previewSection { position:sticky; top:112px; max-height:calc(100dvh - 128px); overflow:auto; }
 }
+
+.projectPage .previewSection { padding:14px; }
+.projectPage .previewSection .previewHeader { margin-bottom:8px; }
+.projectPage .previewSection .previewCanvas { min-height:0; padding:6px 0; }
+.projectPage .previewSection .card { padding:14px; }
+.projectPage .previewSection .cardHeader { margin-bottom:12px; }
+.projectPage .previewSection .cardHeader h2 { font-size:23px; }
+.projectPage .previewSection .activeVisitors { margin-bottom:10px; }
+.projectPage .previewSection .metrics > div { padding-block:10px; }
+.projectPage .previewSection .legend { margin-top:8px; }
+.projectPage .previewSection .chart { height:100px; margin:6px 0; }
+.projectPage .previewSection .cardFooter { margin-top:10px; }
