@@ -188,3 +188,17 @@
   --card-line: light-dark(#e5e7eb, #343940);
   --card-positive: light-dark(#008d73, #51d4ad);
 }
+
+/* Keep the form and API tools centered, independent of the preview. */
+.projectPage { position:relative; }
+.projectPage .sharingLayout { grid-template-columns:minmax(0,1fr); }
+.projectPage .previewSection { min-width:0; }
+@media (min-width:1340px) {
+  .projectPage .previewSection {
+    position:absolute;
+    inset-block-start:24px;
+    inset-inline-start:calc(100% + 12px);
+    width:min(360px,calc((100vw - 100%) / 2 - 24px));
+  }
+  .projectPage .previewSection .previewCanvas { min-height:0; }
+}
