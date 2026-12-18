@@ -1,35 +1,49 @@
-# Shareable insights
+# Project public analytics
 
-Open **Share insights** in the project report toolbar, or visit `/share?projectId=YOUR_PROJECT_ID`.
-The public `/share` page also provides a clearly labeled sample preview without signing in.
+Open a project's **⋯ → Share insights**, or `/dashboard/projects/PROJECT_ID/sharing`. All settings live in the authenticated project workspace. Older `/share?projectId=...` links redirect there; `/share` redirects to the project list.
 
-Choose an insights card or compact badge, light/dark appearance, and a rolling 7, 30, or 90 day UTC period. Create a live share link, then copy the iframe or direct link. **Add with AI** provides a previewable, copyable prompt for a website builder or coding assistant, including the current embed, responsive placement instructions, and React attribute guidance. The iframe is responsive up to the chosen width. The chart supports hover details, legend toggles, and a keyboard-accessible daily data table. Opening the data table may require scrolling within the iframe.
+Projects are private by default. Choose **Public**, select permissions, and **Save changes**. The saved public API URL is then available along with JavaScript, iframe code, and a website-builder AI prompt. Settings persist across visits.
+
+## Permissions
+
+| Permission | Public response |
+| --- | --- |
+| `visitors` | `metrics.visitors`, distinct visitors across the selected period |
+| `pageviews` | `metrics.pageviews`, total page views across the selected period |
+| `realtime` | `realtime.active_visitors`, distinct visitors seen in the last five minutes, plus `window_seconds: 300` |
+| `history` | `series`, daily UTC counts for selected visitors/pageviews metrics |
+| `comparison` | `previous`, preceding equally sized period totals for selected visitors/pageviews metrics |
+
+At least one of visitors, page views, or active visitors is required to publish. Trends and comparisons require a selected period metric. Unselected fields are omitted, not returned as zero. Visitor identities, individual events, URLs, revenue, and private API keys are never exposed. Each response also includes `permissions`, `days`, `timezone`, `generated_at`, and `refresh_interval_seconds: 15`.
+
+## Immediate revocation
+
+**Make private now**, or save with **Private** selected, blocks subsequent public reads immediately. Every request checks the current persisted visibility, owner, link ID, and permissions. Removing a permission affects existing API URLs on their next request. Unsaved changes do not affect the public API.
+
+Publishing again generates a new URL; old revoked URLs stay invalid. URLs otherwise remain stable and have no automatic expiry. Deleting the project, deleting the owner's profile, transferring ownership, or rotating `SHARE_CARD_SECRET` also blocks existing links. Legacy 30-day links are no longer accepted: the owner must explicitly publish in project settings.
+
+Already disclosed data cannot be recalled from third-party clients. The provided card polls every 15 seconds while visible, refreshes immediately when the tab becomes visible, and clears previously displayed data when the API returns 403/404. Custom consumers must do the same. The API returns fresh database values with `Cache-Control: no-store`; this is polling, not event streaming.
 
 ## Independent public API
 
-Choose **Public API · build your own** in the sharing page to copy the project's public JSON URL, JavaScript example, or an AI prompt for building a custom interface. For example, the owner of `amansagar.in` can publish its visitor and view totals and use them on their own website without embedding Zappa's card.
-
 ```js
-const response = await fetch('https://YOUR_ZAPPA_HOST/api/public/insights?token=YOUR_PUBLIC_SHARE_TOKEN&days=7', {
+const response = await fetch('https://YOUR_ZAPPA_HOST/api/public/insights?token=PUBLIC_TOKEN&days=7', {
   credentials: 'omit',
   cache: 'no-store',
 });
-if (!response.ok) throw new Error(`Analytics unavailable (${response.status})`);
-const { metrics, previous, series } = await response.json();
+if (!response.ok) throw new Error(`Unavailable or private (${response.status})`);
+const analytics = await response.json();
+// Render only fields actually present. Never replace missing permissions with zero.
 ```
 
-The response contains `metrics` and `previous`, each with numeric `visitors` and `pageviews`, and `series`, an array of `{date, visitors, pageviews}` daily UTC points. `metrics.visitors` counts distinct visitors across the whole period; do not sum daily visitor counts to calculate it. `previous` covers the preceding equally sized period. Supported `days` values are `7`, `30`, and `90` (default `7`).
+The endpoint supports anonymous cross-origin GET/OPTIONS with `Access-Control-Allow-Origin: *`. No login cookies, tracker keys, or private API keys are needed. The public token identifies exactly one published project and its current permissions. Supplying another domain or project ID cannot change its scope. Supported `days` values: `7`, `30`, `90` (default `7`). Do not sum daily visitors to calculate whole-period unique visitors.
 
-This read-only endpoint supports anonymous cross-origin browser GET requests (`Access-Control-Allow-Origin: *`) and OPTIONS. No login cookies, private API keys, or tracker write keys are required. The share token is intentionally public and authorizes only that project's aggregate analytics, for any supported period. A request cannot select a different project by supplying a project ID or domain. Render the returned JSON with your own UI and refetch every 30 seconds while visible for live updates. Handle non-2xx responses, especially an expired/unavailable link (404) and rate limits (429, `Retry-After`). The backend allows 120 public requests per project per minute.
+Handle 404 (private/revoked link), 429 (`Retry-After`), and other errors. Public requests are limited to 240 per project per minute. Refresh at the response's suggested interval while visible, and stop timers on unmount.
 
-## Configuration
+## Deployment
 
-Set `SHARE_CARD_SECRET` on the Python backend to a cryptographically random secret of at least 32 characters. The existing `BACKEND_URL` must point to that backend. No database migration is needed.
+Apply Alembic migration `0015_public_sharing` before serving this version. Set a cryptographically random backend `SHARE_CARD_SECRET` with at least 32 characters, and configure the frontend's existing `BACKEND_URL`. For the existing Render service, `RUN_DB_MIGRATIONS_ON_STARTUP=true` runs Alembic before accepting traffic, serialized with a PostgreSQL advisory lock. Other installations can run `alembic upgrade head` explicitly.
 
-Only an authenticated project owner can create a link, and doing so explicitly publishes aggregate visitors and page views. Anyone holding it can read those metrics for the supported periods. The endpoint does not return events, visitor identifiers, URLs, revenue, or project credentials.
+Allow framing `/embed/insights` on destination websites; do not apply `X-Frame-Options: SAMEORIGIN` or restrictive `frame-ancestors` policies to that public route. Owner settings remain authenticated.
 
-Links expire after 30 days. Generate a new link and replace the embed to renew. Individual link revocation is not implemented; rotating `SHARE_CARD_SECRET` invalidates all links. Deleting the project or changing its owner also invalidates access.
-
-Cards fetch immediately and refresh every 30 seconds while visible, with an immediate refresh when returning to the tab. This is polling, not event streaming. Failed updates display a warning; any last successful data is labeled accordingly. Demo embeds always remain labeled sample data and do not simulate live traffic.
-
-Your hosting layer must allow framing `/embed/insights` on the intended destination websites. Do not add `X-Frame-Options: SAMEORIGIN` or a restrictive `frame-ancestors` policy to that public route. Restrict other authenticated pages as appropriate for your deployment.
+Unit checks: `python -m unittest test_public_sharing test_api_keys -v` from `backend`. These use isolated in-memory unit databases and never read or mutate the production database.

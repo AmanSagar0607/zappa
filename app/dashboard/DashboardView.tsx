@@ -1444,6 +1444,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
   }
 
   function selectTab(next: Tab) {
+    if (project && next === 'sharing') { router.push(`/dashboard/projects/${encodeURIComponent(project.id)}/sharing`); return; }
     if (project && next === 'installation') { router.push(`/dashboard/projects/${encodeURIComponent(project.id)}/developers/installation`); return; }
     if (initialTab && project) { router.push(`/dashboard/home?projectId=${encodeURIComponent(project.id)}#${next}`); return; }
     setTab(next);

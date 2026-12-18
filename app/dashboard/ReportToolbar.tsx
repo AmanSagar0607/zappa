@@ -93,7 +93,7 @@ export default function ReportToolbar(props: Props) {
             && rules.every(rule => rule.operator === 'is' && !rule.negated);
         }} />
       {onRefresh && <button className={s.refreshIconButton} type="button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh analytics"><RefreshCw aria-hidden="true" className={refreshing?s.spinning:undefined}/></button>}
-      {props.projectId && <a className={s.refreshIconButton} href={`/share?projectId=${encodeURIComponent(props.projectId)}`} aria-label="Create a shareable insights card" title="Share insights"><Share2 size={16} aria-hidden="true" /></a>}
+      {props.projectId && <a className={s.refreshIconButton} href={`/dashboard/projects/${encodeURIComponent(props.projectId)}/sharing`} aria-label="Manage project sharing" title="Share insights"><Share2 size={16} aria-hidden="true" /></a>}
       {lastEventAt && isValid(parseISO(lastEventAt)) && <div className={s.filterStatus}><time dateTime={lastEventAt} title={`Last event · ${format(parseISO(lastEventAt), 'd MMMM yyyy, p zzzz')}`} aria-live="polite">Last event {format(parseISO(lastEventAt), 'd MMM, h:mm aaa')}</time></div>}
 
 
