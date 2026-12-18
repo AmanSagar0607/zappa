@@ -451,3 +451,9 @@
 .sitesScrollArea [data-slot='scroll-area-scrollbar'] { display: none; }
 .seeMoreSites { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 8px 20px; border: 0; background: transparent; color: var(--muted-foreground); font: inherit; font-size: 13px; cursor: pointer; }
 .seeMoreSites:hover { color: var(--foreground); }
+
+/* Use the centered report column and leave room for the fixed analytics rail. */
+.embedded[data-project-sharing] {
+  width: min(var(--workspace-content-width), calc(100% - 32px));
+  margin-inline: auto;
+}

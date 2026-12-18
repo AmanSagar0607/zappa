@@ -28,7 +28,7 @@ function demoReport(permissions?: string[]): Insights {
 }
 
 export default function InsightsCard({ token = '', days = 7, theme = 'light', compact = false, demo = false, embedded = false, previewPermissions }: {
-  token?: string; days?: number; theme?: 'light' | 'dark'; compact?: boolean; demo?: boolean; embedded?: boolean; previewPermissions?: string[];
+  token?: string; days?: number; theme?: 'light' | 'dark' | 'system'; compact?: boolean; demo?: boolean; embedded?: boolean; previewPermissions?: string[];
 }) {
   const [data, setData] = useState<Insights | null>(null);
   const [error, setError] = useState('');

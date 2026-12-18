@@ -179,3 +179,12 @@
 .activeVisitors small { display:block; font-size:9px; margin-top:3px; }
 @media(max-width:1000px) { .sharingLayout { grid-template-columns:minmax(0,1fr); }.projectPage .previewCanvas { min-height:0; }.projectPage .card { padding:24px; } }
 @media(max-width:600px) { .projectPage { padding:16px; }.projectHeading { gap:12px; }.apiEndpoint>div { flex-wrap:wrap; }.apiEndpoint input { width:100%; flex-basis:100%; }.projectPage .card { padding:18px; }.projectPage .aiInstall>div { min-width:0; flex-basis:100%; } }
+
+.card[data-card-theme=system] {
+  color-scheme: light dark;
+  --card-paper: light-dark(#fff, #191c20);
+  --card-ink: light-dark(#202426, #edf0f4);
+  --card-muted: light-dark(#727c8a, #a1aab5);
+  --card-line: light-dark(#e5e7eb, #343940);
+  --card-positive: light-dark(#008d73, #51d4ad);
+}
