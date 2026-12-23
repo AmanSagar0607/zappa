@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import DeveloperApis from './developers/DeveloperApis';
 import ApiKeysPage from './developers/api-keys/ApiKeysPage';
+import ShareBuilder from '../share/ShareBuilder';
 import { DEVELOPER_NAV, developerHref, developerRoute } from './developers/navigation';
 import useOverviewReport from './useOverviewReport';
 import { dateRange } from './reporting';
@@ -26,7 +27,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ScrollArea as ProjectScrollArea } from '@base-ui/react/scroll-area';
 import '@/components/ui/search.css';
 import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowLeft, BarChart3, ChevronDown, ChevronRight, FolderOpen, Globe, Home, MoreHorizontal, PanelLeft, Plus, Star } from 'lucide-react';
+import { ArrowLeft, BarChart3, ChevronDown, ChevronRight, FolderOpen, Globe, Home, MoreHorizontal, PanelLeft, Plus, Share2, Star } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu';
 import { ProjectDeleteDialog } from '@/components/ui/project-delete-dialog';
 import DashboardHeader from './DashboardHeader';
@@ -84,17 +85,36 @@ function ProjectActivity({ project, timestamp, onVerify }: { project: Project; t
     {label}
   </span>;
 }
-async function fetchCardTraffic(url: string): Promise<CardTraffic> {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error('Summary unavailable');
-  const data: CardTraffic = await response.json();
-  if (!Array.isArray(data.series) || !data.metrics) throw new Error('Invalid summary');
-  return data;
+const maxSummaryRequests = 4;
+let activeSummaryRequests = 0;
+const pendingSummaries: Array<() => void> = [];
+
+async function fetchCardTraffic(url: string, canFetch: () => boolean): Promise<CardTraffic> {
+  if (activeSummaryRequests >= maxSummaryRequests) {
+    await new Promise<void>(resolve => pendingSummaries.push(resolve));
+  } else {
+    activeSummaryRequests++;
+  }
+  try {
+    if (!canFetch()) throw new DOMException('Summary is no longer visible', 'AbortError');
+    const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error('Summary unavailable');
+    const data: CardTraffic = await response.json();
+    if (!Array.isArray(data.series) || !data.metrics) throw new Error('Invalid summary');
+    return data;
+  } finally {
+    const next = pendingSummaries.shift();
+    if (next) next();
+    else activeSummaryRequests--;
+  }
 }
 
 function ProjectTraffic({ projectId, onActivity }: { projectId: string; onActivity: (id: string, timestamp: string | null) => void }) {
   const chartRef = useRef<HTMLDivElement>(null);
+  const inViewport = useRef(false);
   const [visible, setVisible] = useState(false);
+  const [pageVisible, setPageVisible] = useState(false);
+  const canFetch = useCallback(() => !document.hidden && inViewport.current && Boolean(chartRef.current?.isConnected), []);
   const today = now('Asia/Kolkata');
   const params = new URLSearchParams({
     days: '7',
@@ -103,12 +123,26 @@ function ProjectTraffic({ projectId, onActivity }: { projectId: string; onActivi
     timezone: 'Asia/Kolkata',
   });
   const key = `/api/projects/${encodeURIComponent(projectId)}/summary?${params}`;
-  const { data, error, isLoading, isValidating, mutate } = useSWR<CardTraffic>(key, fetchCardTraffic, {
+  const lastRequest = useRef(0);
+  const fetchSummary = useCallback((url: string) => {
+    lastRequest.current = Date.now();
+    return fetchCardTraffic(url, canFetch);
+  }, [canFetch]);
+  const { data } = useSWR<CardTraffic>(key, null);
+  const { error, isLoading, isValidating, mutate } = useSWR<CardTraffic>(visible && pageVisible ? key : null, fetchSummary, {
     dedupingInterval: 30_000,
     focusThrottleInterval: 30_000,
-    revalidateOnFocus: true,
+    revalidateOnFocus: false,
+    shouldRetryOnError: error => error?.name !== 'AbortError',
     refreshInterval: visible ? 60_000 : 0,
   });
+
+  useEffect(() => {
+    const sync = () => setPageVisible(!document.hidden);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, []);
 
   useEffect(() => {
     if (data) onActivity(projectId, data.last_event_at ?? null);
@@ -116,10 +150,14 @@ function ProjectTraffic({ projectId, onActivity }: { projectId: string; onActivi
 
   useEffect(() => {
     if (!('IntersectionObserver' in window) || !chartRef.current) {
+      inViewport.current = true;
       setVisible(true);
       return;
     }
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { rootMargin: '100px' });
+    const observer = new IntersectionObserver(([entry]) => {
+      inViewport.current = entry.isIntersecting;
+      setVisible(entry.isIntersecting);
+    });
     observer.observe(chartRef.current);
     return () => observer.disconnect();
   }, []);
@@ -135,7 +173,10 @@ function ProjectTraffic({ projectId, onActivity }: { projectId: string; onActivi
       stream = new EventSource(`/api/events/stream?projectId=${encodeURIComponent(projectId)}`, { withCredentials: true });
       stream.addEventListener('analytics-event', () => {
         clearTimeout(timer);
-        timer = setTimeout(() => void mutate(), 150);
+        const wait = Math.max(150, 30_000 - (Date.now() - lastRequest.current));
+        timer = setTimeout(() => {
+          if (!document.hidden && Date.now() - lastRequest.current >= 30_000) void mutate();
+        }, wait);
       });
     };
     sync();
@@ -220,8 +261,9 @@ function HomeDashboardContent({ developerContext, developerApiOrigin, setup, onE
   const searchParams = useSearchParams();
   const routeQuery = searchParams.toString();
   const developer = developerContext || developerRoute(pathname);
-  const routeProject = developer?.projectId || decodeURIComponent(pathname.match(/^\/dashboard\/projects\/([^/]+)\/?$/)?.[1] || '');
-  const routeSection = developer?.section || '';
+  const sharingRoute = pathname.match(/^\/dashboard\/projects\/([^/]+)\/sharing\/?$/);
+  const routeProject = developer?.projectId || (sharingRoute ? decodeURIComponent(sharingRoute[1]) : '') || decodeURIComponent(pathname.match(/^\/dashboard\/projects\/([^/]+)\/?$/)?.[1] || '');
+  const routeSection = developer?.section || (sharingRoute ? 'sharing' : '');
   const [activeSection, setActiveSection] = useState('overview');
   useEffect(() => {
     const syncSection = () => setActiveSection(routeSection || window.location.hash.slice(1) || 'overview');
@@ -249,7 +291,7 @@ function HomeDashboardContent({ developerContext, developerApiOrigin, setup, onE
   const showDomains = activeSection === 'domains' && !addOpen && !setup;
   const showDashboard = Boolean(sidebarProject && !addOpen && !setup);
   const openProject = (project: Project, section = 'overview') => {
-    if (developer) { router.push(`/dashboard/home?projectId=${encodeURIComponent(project.id)}#${section}`); return; }
+    if (developer || sharingRoute) { router.push(`/dashboard/home?projectId=${encodeURIComponent(project.id)}#${section}`); return; }
     onExitSetup();
     const url = new URL(window.location.href);
     url.searchParams.set('projectId', project.id);
@@ -263,7 +305,7 @@ function HomeDashboardContent({ developerContext, developerApiOrigin, setup, onE
   };
   useEffect(()=>{if(!developer&&sidebarProjectId&&activeSection==='installation')router.replace(developerHref(sidebarProjectId,'installation'));},[activeSection,sidebarProjectId,developer,router]);
   const showProjects = () => {
-    if (developer) { router.push('/dashboard/home'); return; }
+    if (developer || sharingRoute) { router.push('/dashboard/home'); return; }
     onExitSetup();
     const url = new URL(window.location.href);
     url.searchParams.delete('projectId');
@@ -276,7 +318,7 @@ function HomeDashboardContent({ developerContext, developerApiOrigin, setup, onE
 
   };
   const showDomainsList = () => {
-    if (developer) { router.push('/dashboard/home#domains'); return; }
+    if (developer || sharingRoute) { router.push('/dashboard/home#domains'); return; }
     onExitSetup();
     const url = new URL(window.location.href);
     url.searchParams.delete('projectId');
@@ -285,7 +327,7 @@ function HomeDashboardContent({ developerContext, developerApiOrigin, setup, onE
     window.history.pushState(null, '', `${url.pathname}${url.search}${url.hash}`);
     setSidebarProjectId(''); setActiveSection('domains'); setAddOpen(false);
   };
-  const openCreate = () => { if(developer){router.push('/dashboard/home?new=1');return;} onExitSetup(); setAddOpen(true);  window.setTimeout(() => document.getElementById('home-project-name')?.focus(), 0); };
+  const openCreate = () => { if(developer || sharingRoute){router.push('/dashboard/home?new=1');return;} onExitSetup(); setAddOpen(true);  window.setTimeout(() => document.getElementById('home-project-name')?.focus(), 0); };
 
   return (
     <div className={`${s.dashboard} ${h.homeDashboard}`}>
@@ -301,14 +343,14 @@ function HomeDashboardContent({ developerContext, developerApiOrigin, setup, onE
             <div className={h.analyticsContent} inert={sitesCollapsed} id="sites-navigation"><div><ScrollArea className={`${h.sidebarScrollArea} ${h.sitesScrollArea}`} type="hover" scrollHideDelay={600}><HookSidebar label="Sites" items={(showAllSites ? orderedProjects : orderedProjects.slice(0, 6)).map(project => ({ label: project.name, icon: <span className={h.sidebarSiteIcon}><ProjectIcon project={project} /></span>, href: `/dashboard/home?projectId=${encodeURIComponent(project.id)}#overview` }))} value={Math.max(0, orderedProjects.findIndex(project => project.id === expandedProject))} onChange={index => { const project = orderedProjects[index]; if (project) openProject(project); }} color="var(--foreground)" /></ScrollArea>{orderedProjects.length > 6 && <button type="button" className={h.seeMoreSites} aria-expanded={showAllSites} onClick={() => setShowAllSites(value => !value)}>{showAllSites ? "See less" : `See more (${orderedProjects.length - 6})`}<ChevronDown size={14} aria-hidden="true" style={{ transform: showAllSites ? "rotate(180deg)" : undefined }} /></button>}</div></div>
           </aside>}
           {showDashboard && sidebarProject && <aside className={h.analyticsRail} data-collapsed={analyticsCollapsed}><button type="button" className={h.analyticsToggle} onClick={() => setAnalyticsCollapsed(value => !value)} aria-expanded={!analyticsCollapsed} aria-controls="project-analytics-navigation" aria-label={analyticsCollapsed ? "Expand analytics navigation" : "Collapse analytics navigation"} title={analyticsCollapsed ? "Expand navigation" : "Collapse navigation"}><PanelLeft size={18} aria-hidden="true" /></button><div className={h.analyticsContent} inert={analyticsCollapsed} id="project-analytics-navigation"><div><ScrollArea className={h.sidebarScrollArea} type="hover" scrollHideDelay={600}><HookSidebar label="Analytics" items={NAV_GROUPS.flatMap(group => group.items).map(({ id, label, icon: Icon }) => ({ label, icon: id === "live" ? <span className={h.liveNavDot} /> : <Icon size={16} className={h.analyticsNavIcon} /> }))} value={NAV_GROUPS.flatMap(group => group.items).findIndex(item => item.id === (routeSection || activeSection))} onChange={index => { const item = NAV_GROUPS.flatMap(group => group.items)[index]; if (item) openProject(sidebarProject, item.id); }} color="var(--foreground)" /></ScrollArea></div></div></aside>}
-          {busy && (!routeReady || routeProject || sidebarProjectId || showDomains || addOpen) ? <WorkspaceReportSkeleton section={!routeReady ? (routeProject ? routeSection || 'overview' : 'pending') : addOpen ? 'create' : showDomains ? 'domains' : routeSection || activeSection} /> : busy ? <div className={`${h.columns} ${h.withProjects}`}><section className={h.projects} aria-label="Projects"><div className={h.projectsHead}><h2>{showDomains ? 'Domains' : 'Projects'}{projects.length > 0 && <CountBadge count={projects.length} className={h.projectCount} />}</h2></div><div className={h.cards} role="status" aria-busy="true"><span className="sr-only">Loading projects…</span>{Array.from({ length: projects.length || 4 }, (_, item) => <ProjectCardSkeleton key={item} />)}</div></section></div> : error && !user ? <div className={h.error} role="alert"><p>{error}</p><CountButton type="button" onClick={onRetry}>Retry</CountButton></div> : sidebarProjectId && !sidebarProject && !addOpen && !setup ? <div className={h.error} role="alert"><p>Project not found or you do not have access.</p><button type="button" onClick={showProjects}>Back to projects</button></div> : showDomains ? <DomainsView projects={projects} selected={sidebarProject ?? null} onOpen={item => openProject(item, 'domains')} onAll={showDomainsList} onAdd={openCreate} onVerified={onDomainVerified} /> : showDashboard && sidebarProject ? <div className={h.embedded}>{routeSection==='api-keys'?<ApiKeysPage key={sidebarProject.id} project={sidebarProject} configured={collectorState.report?.ai_traffic.crawler_key_configured}/>:routeSection==='apis'||routeSection==='logs'?<DeveloperApis key={sidebarProject.id} project={sidebarProject} state={collectorState} apiOrigin={developerApiOrigin} logs={routeSection==='logs'} start={developerRange!.start} end={developerRange!.end}/>:<DashboardView key={sidebarProject.id} clerkEnabled projectId={sidebarProject.id} mode="embedded" initialTab={routeSection==='installation'?'installation':undefined}/>}</div> : <div className={`${h.columns} ${projects.length ? h.withProjects : ''}`}>
+          {busy && (!routeReady || routeProject || sidebarProjectId || showDomains || addOpen) ? <WorkspaceReportSkeleton section={!routeReady ? (routeProject ? routeSection || 'overview' : 'pending') : addOpen ? 'create' : showDomains ? 'domains' : routeSection || activeSection} /> : busy ? <div className={`${h.columns} ${h.withProjects}`}><section className={h.projects} aria-label="Projects"><div className={h.projectsHead}><h2>{showDomains ? 'Domains' : 'Projects'}{projects.length > 0 && <CountBadge count={projects.length} className={h.projectCount} />}</h2></div><div className={h.cards} role="status" aria-busy="true"><span className="sr-only">Loading projects…</span>{Array.from({ length: projects.length || 4 }, (_, item) => <ProjectCardSkeleton key={item} />)}</div></section></div> : error && !user ? <div className={h.error} role="alert"><p>{error}</p><CountButton type="button" onClick={onRetry}>Retry</CountButton></div> : sidebarProjectId && !sidebarProject && !addOpen && !setup ? <div className={h.error} role="alert"><p>Project not found or you do not have access.</p><button type="button" onClick={showProjects}>Back to projects</button></div> : showDomains ? <DomainsView projects={projects} selected={sidebarProject ?? null} onOpen={item => openProject(item, 'domains')} onAll={showDomainsList} onAdd={openCreate} onVerified={onDomainVerified} /> : showDashboard && sidebarProject ? <div className={h.embedded} data-project-sharing={routeSection === 'sharing' || undefined}>{routeSection==='sharing'?<ShareBuilder key={sidebarProject.id} projectId={sidebarProject.id} projectName={sidebarProject.name} projectDomain={sidebarProject.domain}/>:routeSection==='api-keys'?<ApiKeysPage key={sidebarProject.id} project={sidebarProject} configured={collectorState.report?.ai_traffic.crawler_key_configured}/>:routeSection==='apis'||routeSection==='logs'?<DeveloperApis key={sidebarProject.id} project={sidebarProject} state={collectorState} apiOrigin={developerApiOrigin} logs={routeSection==='logs'} start={developerRange!.start} end={developerRange!.end}/>:<DashboardView key={sidebarProject.id} clerkEnabled projectId={sidebarProject.id} mode="embedded" initialTab={routeSection==='installation'?'installation':undefined}/>}</div> : <div className={`${h.columns} ${projects.length ? h.withProjects : ''}`}>
             {(!projects.length || addOpen || setup) && <div className={h.setupFlow}><Button type="button" variant="outline" className={h.setupBack} onClick={showProjects}><ArrowLeft size={16} aria-hidden="true" />Back to dashboard</Button><div className={h.setup}>
               <Empty className={h.welcome}><EmptyHeader><EmptyMedia variant="icon"><Globe aria-hidden="true" /></EmptyMedia><EmptyTitle><h1>{projects.length ? "Add another website" : "No projects yet"}</h1></EmptyTitle><EmptyDescription>{projects.length ? "Create another project to measure a new website." : "Create your first project below, then install the tracker to see your visitors."}</EmptyDescription></EmptyHeader></Empty>
               {!setup && error && <div className={h.error} role="alert">{error}</div>}
               {setup ?? <WebsiteSetupStepper value={1}><section className={h.createWebsitePanel}><h2>Add your website</h2><p>Enter the name and address of the site you want to measure.</p><form onSubmit={onCreate} className={h.form}><label>Project name<input id="home-project-name" required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} placeholder="My website" /></label><label>Domain<input required maxLength={2048} value={domain} onChange={(event) => setDomain(event.target.value)} placeholder="app.example.com or https://app.example.com" autoCapitalize="none" /></label><CountButton variant="default" className={h.primary} type="submit" disabled={saving}>{saving ? <><Spinner aria-hidden="true" />Creating…</> : "Create project →"}</CountButton></form></section></WebsiteSetupStepper>}
               <div className={h.setupFooter}><Button type="button" variant="outline" className={h.skipSetup} onClick={showProjects}>Skip setup</Button><p>Zappa is built in the open. Follow along on <a href="https://github.com/AmanSagar0607/Zappa">GitHub</a>.</p></div>
             </div></div>}
-            {projects.length > 0 && !addOpen && !setup && <ProjectScrollArea.Root className={h.projectsScroll}><ProjectScrollArea.Viewport className={h.projectsViewport}><ProjectScrollArea.Content><aside className={h.projects} aria-label="Projects"><div className={h.projectsHead}><h2>Projects <CountBadge count={projects.length} className={h.projectCount} /></h2><div className={h.projectActions}><Search width={200} give={0} onValueChange={setProjectQuery} /><CountButton type="button" className={h.addSiteButton} onClick={openCreate}><Plus size={16} aria-hidden="true" />Add site</CountButton></div></div>{projectQuery && !visibleProjects.length && <p role="status">No projects match your search.</p>}{favoriteError && <p className={h.error} role="alert">{favoriteError}</p>}<div className={h.cards}>{visibleProjects.map((item) => { return <motion.div layout="position" transition={{ duration: reduceMotion ? 0 : .28 }} className={h.cardWrap} key={item.id}><div className={h.card} onClick={(event) => { if (!(event.target as HTMLElement).closest("button, a, [role=menuitem]")) toggleProject(item.id); }}><div className={h.cardHead}><ProjectIcon project={item} /><span className={h.cardName}><strong>{item.name}{item.is_favorite && <Star className={h.favoriteStar} aria-label="Favourite project" />}</strong><small>{item.domain} {item.verified === true && <VerifiedBadge />}</small></span><button type="button" id={`project-toggle-${item.id}`} className={h.cardReveal} onClick={() => toggleProject(item.id)} aria-label={(expandedProject === item.id ? "Hide details for " : "Show details for ") + item.name} aria-expanded={expandedProject === item.id} aria-controls={`project-details-${item.id}`}><ChevronDown aria-hidden="true" /></button></div><ProjectTraffic projectId={item.id} onActivity={onActivity} /><div className={h.cardFoot}><ProjectActivity project={item} timestamp={activity[item.id] ?? null} onVerify={() => openProject(item, 'domains')} /><span>{item.retention_days}d retention</span></div><AnimatePresence initial={false}>{expandedProject === item.id && <motion.div id={`project-details-${item.id}`} className={h.revealPanel} initial={{ height: 0, opacity: 0, rotateX: reduceMotion ? 0 : -35 }} animate={{ height: "auto", opacity: 1, rotateX: 0 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reduceMotion ? 0 : .28 }}><div className={h.revealContent}><dl><div><dt>Website</dt><dd>{item.domain}</dd></div><div><dt>Domain ownership</dt><dd>{item.verified ? "Verified" : "Verification required"}</dd></div><div><dt>Data retention</dt><dd>{item.retention_days} days</dd></div><div><dt>Last event</dt><dd>{item.last_event_at ? new Date(item.last_event_at).toLocaleString() : "No events yet"}</dd></div></dl><div className={h.revealActions}><CountButton type="button" variant="default" className={h.primary} onClick={() => openProject(item)}>View insights <ChevronRight size={14} aria-hidden="true" /></CountButton></div></div></motion.div>}</AnimatePresence></div><DropdownMenu><DropdownMenuTrigger asChild><button className={h.cardMenu} aria-label={`More options for ${item.name}`}><MoreHorizontal /></button></DropdownMenuTrigger><DropdownMenuContent align="end" className={h.projectMenu}><DropdownMenuItem asChild disabled={favoriteBusy !== null} onSelect={(event) => event.preventDefault()}><Toggle className={h.favoriteToggle} disabled={favoriteBusy !== null} pressed={Boolean(item.is_favorite)} onPressedChange={(pressed) => void toggleFavourite(item, pressed)} aria-label={item.is_favorite ? "Remove from favourites" : "Add to favourite"}>{favoriteBusy === item.id ? <Spinner aria-hidden="true" /> : <Star aria-hidden="true" fill={item.is_favorite ? "currentColor" : "none"} />}{item.is_favorite ? "Remove from favourites" : "Add to favourite"}</Toggle></DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => openProject(item)}>Open dashboard</DropdownMenuItem><DropdownMenuItem onSelect={() => { setRenameTarget(item); setRenameName(item.name); setRenameError(""); }}>Rename project</DropdownMenuItem><DropdownMenuItem onSelect={() => openProject(item, "settings")}>Project settings</DropdownMenuItem><DropdownMenuItem onSelect={() => openProject(item, "events")}>Recent activity</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onSelect={() => onDelete(item)}>Delete project</DropdownMenuItem></DropdownMenuContent></DropdownMenu></motion.div>; })}<button type="button" className={h.addWebsiteCard} onClick={openCreate}><span className={h.addWebsiteIcon}><Plus aria-hidden="true" /></span><strong>Add website</strong><span>Create a project for another site</span></button></div></aside></ProjectScrollArea.Content></ProjectScrollArea.Viewport><ProjectScrollArea.Scrollbar className={h.projectsScrollbar}><ProjectScrollArea.Thumb className={h.projectsScrollThumb} /></ProjectScrollArea.Scrollbar></ProjectScrollArea.Root>}
+            {projects.length > 0 && !addOpen && !setup && <ProjectScrollArea.Root className={h.projectsScroll}><ProjectScrollArea.Viewport className={h.projectsViewport}><ProjectScrollArea.Content><aside className={h.projects} aria-label="Projects"><div className={h.projectsHead}><h2>Projects <CountBadge count={projects.length} className={h.projectCount} /></h2><div className={h.projectActions}><Search width={200} give={0} onValueChange={setProjectQuery} /><CountButton type="button" className={h.addSiteButton} onClick={openCreate}><Plus size={16} aria-hidden="true" />Add site</CountButton></div></div>{projectQuery && !visibleProjects.length && <p role="status">No projects match your search.</p>}{favoriteError && <p className={h.error} role="alert">{favoriteError}</p>}<div className={h.cards}>{visibleProjects.map((item) => { return <motion.div layout="position" transition={{ duration: reduceMotion ? 0 : .28 }} className={h.cardWrap} key={item.id}><div className={h.card} onClick={(event) => { if (!(event.target as HTMLElement).closest("button, a, [role=menuitem]")) toggleProject(item.id); }}><div className={h.cardHead}><ProjectIcon project={item} /><span className={h.cardName}><strong>{item.name}{item.is_favorite && <Star className={h.favoriteStar} aria-label="Favourite project" />}</strong><small>{item.domain} {item.verified === true && <VerifiedBadge />}</small></span><button type="button" id={`project-toggle-${item.id}`} className={h.cardReveal} onClick={() => toggleProject(item.id)} aria-label={(expandedProject === item.id ? "Hide details for " : "Show details for ") + item.name} aria-expanded={expandedProject === item.id} aria-controls={`project-details-${item.id}`}><ChevronDown aria-hidden="true" /></button></div><ProjectTraffic projectId={item.id} onActivity={onActivity} /><div className={h.cardFoot}><ProjectActivity project={item} timestamp={activity[item.id] ?? null} onVerify={() => openProject(item, 'domains')} /><span>{item.retention_days}d retention</span></div><AnimatePresence initial={false}>{expandedProject === item.id && <motion.div id={`project-details-${item.id}`} className={h.revealPanel} initial={{ height: 0, opacity: 0, rotateX: reduceMotion ? 0 : -35 }} animate={{ height: "auto", opacity: 1, rotateX: 0 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reduceMotion ? 0 : .28 }}><div className={h.revealContent}><dl><div><dt>Website</dt><dd>{item.domain}</dd></div><div><dt>Domain ownership</dt><dd>{item.verified ? "Verified" : "Verification required"}</dd></div><div><dt>Data retention</dt><dd>{item.retention_days} days</dd></div><div><dt>Last event</dt><dd>{item.last_event_at ? new Date(item.last_event_at).toLocaleString() : "No events yet"}</dd></div></dl><div className={h.revealActions}><CountButton type="button" variant="default" className={h.primary} onClick={() => openProject(item)}>View insights <ChevronRight size={14} aria-hidden="true" /></CountButton></div></div></motion.div>}</AnimatePresence></div><DropdownMenu><DropdownMenuTrigger asChild><button className={h.cardMenu} aria-label={`More options for ${item.name}`}><MoreHorizontal /></button></DropdownMenuTrigger><DropdownMenuContent align="end" className={h.projectMenu}><DropdownMenuItem asChild disabled={favoriteBusy !== null} onSelect={(event) => event.preventDefault()}><Toggle className={h.favoriteToggle} disabled={favoriteBusy !== null} pressed={Boolean(item.is_favorite)} onPressedChange={(pressed) => void toggleFavourite(item, pressed)} aria-label={item.is_favorite ? "Remove from favourites" : "Add to favourite"}>{favoriteBusy === item.id ? <Spinner aria-hidden="true" /> : <Star aria-hidden="true" fill={item.is_favorite ? "currentColor" : "none"} />}{item.is_favorite ? "Remove from favourites" : "Add to favourite"}</Toggle></DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => openProject(item)}>Open dashboard</DropdownMenuItem><DropdownMenuItem asChild><Link href={`/dashboard/projects/${encodeURIComponent(item.id)}/sharing`}><Share2 aria-hidden="true" />Share insights</Link></DropdownMenuItem><DropdownMenuItem onSelect={() => { setRenameTarget(item); setRenameName(item.name); setRenameError(""); }}>Rename project</DropdownMenuItem><DropdownMenuItem onSelect={() => openProject(item, "settings")}>Project settings</DropdownMenuItem><DropdownMenuItem onSelect={() => openProject(item, "events")}>Recent activity</DropdownMenuItem><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onSelect={() => onDelete(item)}>Delete project</DropdownMenuItem></DropdownMenuContent></DropdownMenu></motion.div>; })}<button type="button" className={h.addWebsiteCard} onClick={openCreate}><span className={h.addWebsiteIcon}><Plus aria-hidden="true" /></span><strong>Add website</strong><span>Create a project for another site</span></button></div></aside></ProjectScrollArea.Content></ProjectScrollArea.Viewport><ProjectScrollArea.Scrollbar className={h.projectsScrollbar}><ProjectScrollArea.Thumb className={h.projectsScrollThumb} /></ProjectScrollArea.Scrollbar></ProjectScrollArea.Root>}
           </div>}
         </main>
       </div>

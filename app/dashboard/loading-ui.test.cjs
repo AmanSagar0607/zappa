@@ -66,7 +66,7 @@ test('dashboard navigation uses client transitions and a persistent layout shell
   assert.doesNotMatch(home + developer, /window\.location\.(assign|replace|reload)\(/);
   assert.doesNotMatch(home, /key=\{`\$\{sidebarProject.id\}:\$\{routeSection\}`\}/);
   assert.match(fs.readFileSync(path.join(__dirname, 'layout.tsx'), 'utf8'), /<DashboardWorkspace/);
-  assert.match(fs.readFileSync(path.join(__dirname, 'useOverviewReport.ts'), 'utf8'), /useSWR<Report>/);
+  assert.match(fs.readFileSync(path.join(__dirname, 'useOverviewReport.ts'), 'utf8'), /useSWR\(key, fetchReport,/);
 });
 
 test('sidebar and navbar use the same theme-aware chrome background', () => {

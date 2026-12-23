@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { format, parseISO, isValid } from 'date-fns';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
-import { ArrowLeft, CalendarDays, RefreshCw } from 'lucide-react';
+import { ArrowLeft, CalendarDays, RefreshCw, Share2 } from 'lucide-react';
 import { Filters } from '@/components/reui/filters/filters';
 import { createFilterQuery, createFilterRule, flattenFilterRules } from '@/components/reui/filters/filters-query';
 import type { FilterField, FilterQuery } from '@/components/reui/filters/filters-types';
@@ -13,6 +13,7 @@ import { invalidCustomRange, type AttributionModel, type Preset, type Range } fr
 import s from './sections.module.css';
 
 type Props = {
+  projectId?: string;
   preset: Preset; range: Range; draft: Range; model: AttributionModel; conversionEvent: string;
   onPresetChange: (preset: Preset) => void; onDraftChange: (draft: Range) => void;
   onApplyRange: () => void; onModelChange: (model: AttributionModel) => void;
@@ -93,6 +94,7 @@ export default function ReportToolbar(props: Props) {
             && rules.every(rule => rule.operator === 'is' && !rule.negated);
         }} />
       {onRefresh && <button className={s.refreshIconButton} type="button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh analytics"><RefreshCw aria-hidden="true" className={refreshing?s.spinning:undefined}/></button>}
+      {props.projectId && <a className={s.refreshIconButton} href={`/dashboard/projects/${encodeURIComponent(props.projectId)}/sharing`} aria-label="Manage project sharing" title="Share insights"><Share2 size={16} aria-hidden="true" /></a>}
       {lastEventAt && isValid(parseISO(lastEventAt)) && <div className={s.filterStatus}><time dateTime={lastEventAt} title={`Last event · ${format(parseISO(lastEventAt), 'd MMMM yyyy, p zzzz')}`} aria-live="polite">Last event {format(parseISO(lastEventAt), 'd MMM, h:mm aaa')}</time></div>}
 
 

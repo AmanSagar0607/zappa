@@ -5134,3 +5134,4 @@
 /* Keep the report toolbar and cards on the same content edges as the navbar. */
 .compactDashboard.dashboard .main { width: min(var(--workspace-content-width, 56rem), calc(100% - 64px)); max-width: var(--workspace-content-width, 56rem); padding-inline: 0; }
 @media (max-width: 560px) { .compactDashboard.dashboard .main { width: calc(100% - 32px); } }
+.tabPanel[data-previous-report='true'] > :global(#overview) { opacity: .6; }

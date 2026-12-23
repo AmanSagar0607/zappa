@@ -11,6 +11,7 @@ import {
   Megaphone,
   Plug,
   Settings,
+  Share2,
   TrendingUp,
   Zap,
   type LucideIcon,
@@ -29,7 +30,7 @@ export type AnalyticsSection =
   | 'revenue'
   | 'customers';
 
-export type ProjectSection = 'installation' | 'integrations' | 'settings';
+export type ProjectSection = 'installation' | 'integrations' | 'sharing' | 'settings';
 
 export type Tab = 'analytics' | ProjectSection;
 
@@ -60,12 +61,13 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-export const PROJECT_NAV: ProjectSection[] = ['installation', 'integrations', 'settings'];
+export const PROJECT_NAV: ProjectSection[] = ['installation', 'integrations', 'sharing', 'settings'];
 
 export const PROJECT_ICONS: Record<ProjectSection, LucideIcon> = {
   installation: Code2,
   integrations: Plug,
   settings: Settings,
+  sharing: Share2,
 };
 
 export const ANALYTICS_SECTIONS = NAV_SECTIONS.map((item) => item.id);

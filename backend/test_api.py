@@ -22,7 +22,7 @@ from alembic.config import Config
 test_database_url = os.getenv('TEST_DATABASE_URL')
 if not test_database_url or not test_database_url.startswith(('postgresql://', 'postgresql+')):
     raise RuntimeError('Set TEST_DATABASE_URL to an isolated PostgreSQL test database; SQLite and the production DATABASE_URL are not used by this suite.')
-test_schema = 'Zappa_test_' + uuid4().hex
+test_schema = 'zappa_test_' + uuid4().hex
 admin_url = make_url(test_database_url)
 if admin_url.drivername == 'postgresql':
     admin_url = admin_url.set(drivername='postgresql+psycopg')
@@ -54,7 +54,7 @@ class ApiTest(unittest.TestCase):
         self._verifier_patch = patch.object(main, 'verify_clerk_token', side_effect=lambda token: self._verified_claims[token] if token in self._verified_claims else (_ for _ in ()).throw(__import__('fastapi').HTTPException(401, 'Invalid test token')))
         self._verifier_patch.start()
         with main.engine.begin() as db:
-            for table in ('api_key_audit', 'api_keys', 'ai_crawler_requests', 'geo_forward_replays', 'waitlist_signups', 'rate_limits', 'project_goals', 'event_properties', 'project_property_keys', 'analytics_sessions', 'events', 'project_repositories', 'project_vercel', 'vercel_connections', 'github_connections', 'projects', 'clerk_profiles'): db.execute(text('DELETE FROM '+table))
+            for table in ('clerk_webhook_receipts', 'admin_identity_sync', 'api_key_audit', 'api_keys', 'ai_crawler_requests', 'geo_forward_replays', 'waitlist_signups', 'rate_limits', 'project_goals', 'event_properties', 'project_property_keys', 'analytics_sessions', 'events', 'project_repositories', 'project_vercel', 'vercel_connections', 'github_connections', 'projects', 'clerk_profiles'): db.execute(text('DELETE FROM '+table))
 
     def tearDown(self):
         self._verifier_patch.stop()
@@ -199,6 +199,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/projects/{other['id']}/geography?level=city&country=IN&region_code=KA&start={today}&end={today}").json()['total_visitors'], 1)
 
     def test_waitlist_requires_valid_email_and_consent_and_deduplicates(self):
+        self.client.headers.update({'origin': main.FRONTEND_URL})
         first = self.client.post('/api/waitlist', json={'email':'  Maker@Example.com ', 'consent':True})
         duplicate = self.client.post('/api/waitlist', json={'email':'maker@example.com', 'consent':True})
         self.assertEqual((first.status_code, duplicate.status_code), (202, 202))
@@ -213,6 +214,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/waitlist', json={'email':'', 'consent':True}).status_code, 422)
 
     def test_project_goals_count_observed_events_and_enforce_ownership(self):
+        self.client.headers.update({'origin': main.FRONTEND_URL})
         self.client.cookies.set('__session', 'token')
         headers = {'origin':main.FRONTEND_URL}
         project = self.client.post('/api/projects', json={'name':'Goal site','domain':'example.com'}, headers=headers).json()
@@ -783,18 +785,26 @@ class ApiTest(unittest.TestCase):
         accepted = self.client.post('/api/events', json={'projectId':project['id'],'events':[event]}, headers={'origin':'https://example.com','x-Zappa-key':project['write_key']})
         self.assertEqual(accepted.json()['accepted'], 1)
 
-        with self.client.stream('GET', f"/api/events/stream?projectId={project['id']}&after=0") as response:
-            self.assertEqual(response.status_code, 200)
+        # TestClient buffers an SSE response until it ends. Consume the real
+        # iterator directly so this test does not wait for the 50-minute stream.
+        async def read_frames():
+            from types import SimpleNamespace
+            request = SimpleNamespace(headers={}, is_disconnected=AsyncMock(return_value=False))
+            response = await main.live_event_stream(request, projectId=project['id'], after=0, user={'id':'u1'})
             self.assertTrue(response.headers['content-type'].startswith('text/event-stream'))
-            lines = iter(response.iter_lines())
-            self.assertEqual(next(lines), 'event: ready')
-            self.assertEqual(next(lines), 'id: 0')
-            while next(lines) != 'event: analytics-event':
-                pass
-            self.assertTrue(next(lines).startswith('id: '))
-            payload = json.loads(next(lines).removeprefix('data: '))
-            self.assertEqual((payload['id'], payload['path'], payload['name']), ('live-stream-event', '/live', 'pageview'))
-            self.assertGreater(payload['ingest_seq'], 0)
+            iterator = response.body_iterator
+            try:
+                ready = await anext(iterator)
+                frame = await asyncio.wait_for(anext(iterator), timeout=10)
+                return ready, frame
+            finally:
+                await iterator.aclose()
+        ready, frame = asyncio.run(read_frames())
+        self.assertTrue(ready.startswith('event: ready\nid: 0\n'))
+        self.assertIn('event: analytics-event\n', frame)
+        payload = json.loads(next(line[6:] for line in frame.splitlines() if line.startswith('data: ')))
+        self.assertEqual((payload['id'], payload['path'], payload['name']), ('live-stream-event', '/live', 'pageview'))
+        self.assertGreater(payload['ingest_seq'], 0)
 
         self.client.cookies.set('__session', 'token-u2')
         denied = self.client.get(f"/api/events/stream?projectId={project['id']}")
@@ -1067,7 +1077,7 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(me.json(), {'id':'u1','clerk_id':'u1','login':'First User'})
         self.assertEqual(self.client.get('/api/auth/github').status_code, 404)
         self.assertEqual(self.client.get('/api/auth/callback').status_code, 404)
-        self.assertEqual(self.client.post('/api/logout').status_code, 404)
+        self.assertEqual(self.client.post('/api/logout', headers={'origin': main.FRONTEND_URL}).status_code, 404)
 
     def test_clerk_webhook_route_is_public_but_requires_signature_configuration(self):
         self.assertEqual(self.client.post('/api/clerk-webhook', content=b'{}').status_code, 503)
@@ -1075,7 +1085,66 @@ class ApiTest(unittest.TestCase):
             invalid = self.client.post('/api/clerk-webhook', content=b'{"type":"user.deleted","data":{"id":"u1"}}')
         self.assertEqual(invalid.status_code, 400)
 
+    def test_admin_endpoints_require_the_verified_allowlisted_subject(self):
+        paths = ('/api/admin/access', '/api/admin/overview', '/api/admin/users',
+                 '/api/admin/users/export.csv', '/api/admin/users/u1',
+                 '/api/admin/projects', '/api/admin/system')
+        self.client.cookies.set('__session', 'token')
+        self.assertEqual(self.client.get('/api/me').status_code, 200)
+        with patch.dict(os.environ, {'ADMIN_CLERK_USER_IDS': 'u1'}):
+            for path in paths:
+                with self.subTest(path=path):
+                    self.client.cookies.clear()
+                    self.assertEqual(self.client.get(path).status_code, 401)
+                    self.client.cookies.set('__session', 'token-u2')
+                    self.assertEqual(self.client.get(path).status_code, 403)
+                    self.client.cookies.set('__session', 'token')
+                    response = self.client.get(path)
+                    self.assertEqual(response.status_code, 200, response.text)
+                    self.assertIn('no-store', response.headers['cache-control'])
+
+    def test_signed_clerk_identity_webhooks_sync_and_tombstone_accounts(self):
+        from admin_identity import utcnow
+        current = utcnow()
+        raw_secret = b'test-only-svix-secret-32-bytes-long'
+        secret = 'whsec_' + base64.b64encode(raw_secret).decode()
+        user = {'id': 'user_registration_test', 'first_name': 'Registered', 'last_name': 'User',
+                'created_at': int((current - timedelta(days=3)).timestamp() * 1000),
+                'updated_at': int((current - timedelta(minutes=1)).timestamp() * 1000),
+                'primary_email_address_id': 'email_one',
+                'email_addresses': [{'id': 'email_one', 'email_address': 'registered@example.com'}],
+                'external_accounts': [{'provider': 'oauth_google'}], 'last_sign_in_at': None}
+
+        def deliver(kind, data, event_id, event_timestamp=None):
+            body = json.dumps({'type': kind, 'data': data, 'timestamp': event_timestamp or int(current.timestamp() * 1000)})
+            stamp = str(int(wall_time.time()))
+            signature = base64.b64encode(hmac.new(raw_secret, f'{event_id}.{stamp}.{body}'.encode(), hashlib.sha256).digest()).decode()
+            return self.client.post('/api/clerk-webhook', content=body, headers={
+                'content-type': 'application/json', 'svix-id': event_id,
+                'svix-timestamp': stamp, 'svix-signature': 'v1,' + signature})
+
+        with patch.object(main, 'CLERK_WEBHOOK_SECRET', secret):
+            self.assertEqual(deliver('user.created', user, 'msg_' + uuid4().hex).status_code, 200)
+            with main.engine.connect() as db:
+                row = db.execute(text('SELECT * FROM clerk_profiles WHERE clerk_id=:id'), {'id': user['id']}).mappings().one()
+                self.assertEqual(row['email'], 'registered@example.com')
+                self.assertEqual(row['signup_at'].date(), (current - timedelta(days=3)).date())
+                self.assertIsNone(row['last_sign_in_at'])
+                self.assertIsNone(row['signup_method'])
+            deletion_id = 'msg_' + uuid4().hex
+            self.assertEqual(deliver('user.deleted', {'id': user['id']}, deletion_id).status_code, 200)
+            self.assertEqual(deliver('user.deleted', {'id': user['id']}, deletion_id).status_code, 200)
+            self.assertEqual(deliver('user.created', user, 'msg_' + uuid4().hex).status_code, 200)
+            with main.engine.connect() as db:
+                row = db.execute(text('SELECT * FROM clerk_profiles WHERE clerk_id=:id'), {'id': user['id']}).mappings().one()
+                self.assertIsNotNone(row['deleted_at'])
+                self.assertIsNone(row['email'])
+            self._verified_claims['deleted-user-token'] = {'sub': user['id']}
+            self.client.cookies.set('__session', 'deleted-user-token')
+            self.assertEqual(self.client.get('/api/me').status_code, 401)
+
     def test_clerk_jwt_requires_signature_issuer_time_and_authorized_party(self):
+        self._verifier_patch.stop()
         from cryptography.hazmat.primitives.asymmetric import rsa
         from cryptography.hazmat.primitives import serialization
         key = rsa.generate_private_key(public_exponent=65537, key_size=2048)

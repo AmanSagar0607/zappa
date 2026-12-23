@@ -1,5 +1,4 @@
 import { ClerkProvider } from '@clerk/nextjs';
-import Script from 'next/script';
 import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
@@ -47,9 +46,23 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`} suppressHydrationWarning>
       <head>
-        <Script id="Zappa-theme-init" strategy="beforeInteractive">
-          {`(function(){document.documentElement.classList.add('js');var key='Zappa-theme',theme='light';try{var stored=localStorage.getItem(key);if(stored==='system'||stored==='light'||stored==='dark')theme=stored;}catch(e){}var resolved=theme==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):theme;var root=document.documentElement;root.classList.remove('light','dark');root.classList.add(resolved);root.setAttribute('data-theme',resolved);root.style.colorScheme=resolved;})();`}
-        </Script>
+        <script id="Zappa-theme-init" dangerouslySetInnerHTML={{ __html: `
+          (() => {
+            const root = document.documentElement;
+            let theme = 'light';
+            try {
+              const saved = localStorage.getItem('Zappa-theme');
+              if (saved === 'dark' || saved === 'light' || saved === 'system') theme = saved;
+            } catch {}
+            const resolved = theme === 'system'
+              ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+              : theme;
+            root.classList.remove('light', 'dark');
+            root.classList.add('js', resolved);
+            root.dataset.theme = resolved;
+            root.style.colorScheme = resolved;
+          })();
+        ` }} />
       </head>
       <body>
         {process.env.NODE_ENV === 'development' && <LoadingProbe />}

@@ -20,11 +20,11 @@ const collectCrawlerRequest = (() => {
 const publicApiPaths = new Set(['/api/events', '/api/ai-crawlers', '/api/waitlist', '/api/clerk-webhook']);
 
 function isPublicApiPath(pathname: string) {
-  return publicApiPaths.has(pathname) || pathname.startsWith('/api/payment-webhooks/');
+  return publicApiPaths.has(pathname) || pathname === '/api/public/insights' || pathname.startsWith('/api/payment-webhooks/');
 }
 
 function isProtectedPage(pathname: string) {
-  return pathname === '/dashboard' || pathname.startsWith('/dashboard/') || pathname === '/account' || pathname.startsWith('/account/');
+  return pathname === '/dashboard' || pathname.startsWith('/dashboard/') || pathname === '/account' || pathname.startsWith('/account/') || pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 function isProtectedApi(pathname: string) {
@@ -34,7 +34,10 @@ function isProtectedApi(pathname: string) {
 const clerkProxy = clerkConfigured
   ? clerkMiddleware(async (auth, request) => {
       const pathname = request.nextUrl.pathname;
-      if (isProtectedPage(pathname) || isProtectedApi(pathname)) await auth.protect();
+      // Admin handlers perform their own JWT check and preserve explicit 401/403
+      // responses instead of Clerk's concealment response for anonymous APIs.
+      const adminApi = pathname === '/api/admin' || pathname.startsWith('/api/admin/');
+      if (isProtectedPage(pathname) || (isProtectedApi(pathname) && !adminApi)) await auth.protect();
     }, {
       // Keep Clerk's edge check aligned with the API's `azp` allowlist. Without
       // this, requests from the production app can be rejected before the rewrite
@@ -70,6 +73,7 @@ export const config = {
   matcher: [
     '/dashboard(.*)',
     '/account(.*)',
+    '/admin(.*)',
     '/api(.*)',
     '/((?!api(?:/|$)|_next(?:/|$)|.*\\.(?:avif|bmp|css|gif|ico|jpe?g|js|map|mjs|png|svg|webp|woff2?|ttf|eot|pdf|zip|xml|txt|webmanifest)$).*)',
   ],

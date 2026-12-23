@@ -42,6 +42,9 @@ import overview_reporting
 import ai_traffic
 from api_keys import ApiKeys
 import ai_traffic_reporting
+import public_sharing
+import admin_identity
+from admin import AdminService
 from crawler_discovery import provider_profile
 from favicons import fetch_project_favicon
 from project_domains import normalize_project_domain
@@ -248,11 +251,16 @@ async def health():
     try:
         with engine.connect() as db:
             db.execute(text('SELECT 1'))
+            sharing_ready = bool(db.execute(text("SELECT to_regclass('project_public_sharing') IS NOT NULL")).scalar_one())
     except Exception as exc:
         raise HTTPException(503, 'Database connection is unavailable') from exc
     return {
         'status': 'ok',
         'database': 'connected',
+        'public_analytics': {
+            'configured': len(os.getenv('SHARE_CARD_SECRET', '')) >= 32,
+            'storage_ready': sharing_ready,
+        },
         'ingestion': {
             'bot_filter': FILTER_BOTS,
             'client_ip_forwarding': bool(GEO_FORWARD_SECRET),
@@ -283,7 +291,10 @@ async def retention_once():
     # Imported lazily: expire imports this module for the engine and clock.
     from expire import enforce_retention
 
-    totals = await asyncio.to_thread(enforce_retention)
+    if os.getenv('Zappa_WORKER'):
+        totals = enforce_retention()
+    else:
+        totals = await asyncio.to_thread(enforce_retention)
     app.state.retention_last_run = stamp(now())
     app.state.retention_last_totals = totals
     return totals
@@ -303,6 +314,21 @@ async def geoip_update_loop():
     while True:
         await asyncio.to_thread(update_geoip_database_if_due)
         await asyncio.sleep(86400)
+
+
+@app.on_event('startup')
+async def migrate_schema_when_enabled():
+    if os.getenv('RUN_DB_MIGRATIONS_ON_STARTUP', '').lower() != 'true':
+        return
+    def migrate():
+        from alembic import command
+        from alembic.config import Config
+        config = Config(str(Path(__file__).with_name('alembic.ini')))
+        config.set_main_option('script_location', str(Path(__file__).with_name('migrations')))
+        with engine.begin() as db:
+            db.execute(text('SELECT pg_advisory_xact_lock(927451006)'))
+            command.upgrade(config, 'head')
+    await asyncio.to_thread(migrate)
 
 
 @app.on_event('startup')
@@ -468,6 +494,8 @@ async def session_user(request: Request, __session: str | None = Cookie(default=
     with engine.begin() as db:
         db.execute(text('INSERT INTO clerk_profiles (clerk_id, display_handle) VALUES (:id,:handle) ON CONFLICT (clerk_id) DO UPDATE SET display_handle=excluded.display_handle WHERE clerk_profiles.deleted_at IS NULL'), {'id':subject,'handle':handle})
         profile = db.execute(text('SELECT clerk_id, display_handle, deleted_at FROM clerk_profiles WHERE clerk_id=:id'), {'id':subject}).mappings().first()
+        if profile and profile['deleted_at'] is None:
+            admin_identity.record_activity(db, subject)
     if not profile or profile['deleted_at'] is not None:
         raise HTTPException(401, 'Account is unavailable')
     return {'id': subject, 'clerk_id': subject, 'login': profile['display_handle']}
@@ -480,6 +508,14 @@ def owned(db, project_id, user_id):
 api_credentials = ApiKeys(engine, limiter)
 api_credentials.install(app, session_user, owned)
 
+admin_service = AdminService(engine, system_snapshot=lambda: {
+    'retention_enabled': RETENTION_INTERVAL_HOURS > 0,
+    'retention_interval_hours': RETENTION_INTERVAL_HOURS,
+    'retention_last_run': getattr(app.state, 'retention_last_run', None),
+    'retention_last_totals': getattr(app.state, 'retention_last_totals', None),
+})
+admin_service.install(app, session_user)
+
 async def analytics_user(request: Request):
     credential = api_credentials.optional(request, 'analytics:read', request.path_params.get('project_id'))
     if credential:
@@ -488,7 +524,7 @@ async def analytics_user(request: Request):
 
 @app.post('/api/clerk-webhook')
 async def clerk_webhook(request: Request):
-    """Verify Clerk/Svix delivery; tombstone deleted identities without deleting data."""
+    """Verify Clerk/Svix delivery before updating the server-only account mirror."""
     if not CLERK_WEBHOOK_SECRET:
         raise HTTPException(503, 'Clerk webhook is not configured')
     body = await request.body()
@@ -497,12 +533,11 @@ async def clerk_webhook(request: Request):
         event = Webhook(CLERK_WEBHOOK_SECRET).verify(body, headers)
     except (WebhookVerificationError, ValueError, TypeError):
         raise HTTPException(400, 'Invalid Clerk webhook') from None
-    if event.get('type') == 'user.deleted':
-        clerk_id = (event.get('data') or {}).get('id')
-        if not isinstance(clerk_id, str) or not clerk_id:
-            raise HTTPException(400, 'Invalid Clerk deletion event')
+    try:
         with engine.begin() as db:
-            db.execute(text('UPDATE clerk_profiles SET deleted_at=:at WHERE clerk_id=:id'), {'at':stamp(now()), 'id':clerk_id})
+            admin_identity.process_webhook(db, event, headers['svix-id'], delivery_timestamp=headers['svix-timestamp'])
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(400, 'Invalid Clerk identity event') from None
     return {'received': True}
 
 @app.get('/api/me')
@@ -1301,6 +1336,9 @@ async def summary(project_id: str, days: int = 30, start: date | None = None, en
         return {'metrics':metrics,'previous':previous,'series':series,'last_event_at':last_event_at,'pages':breakdown('path'),'devices':breakdown('device'),'browsers':breakdown('browser'),'operating_systems':breakdown('operating_system'),'countries':breakdown('country'),'country_visitors':country_visitors,'referrers':breakdown('referrer'),'event_names':event_names,'days':days,'filter':{'property':property,'value':value},'average_session_duration_seconds':round(sum(durations)/len(durations)) if durations else 0}
 
 
+public_sharing.PublicSharing(engine, limiter).install(app, session_user, owned)
+
+
 @app.get('/api/projects/{project_id}/geography')
 async def geography(
     project_id: str,
@@ -1573,12 +1611,16 @@ async def live_event_stream(request: Request, projectId: str = Query(min_length=
         started = time.monotonic()
         last_heartbeat = started
         yield f'event: ready\nid: {stream_cursor}\ndata: {json.dumps({"cursor": stream_cursor})}\n\n'
-        while time.monotonic() - started < 3000:
+        while time.monotonic() - started < (45 if os.getenv('Zappa_WORKER') else 3000):
             if await request.is_disconnected():
                 break
             await asyncio.sleep(2)
             try:
-                rows = await asyncio.to_thread(_read_live_events, projectId, stream_cursor)
+                if os.getenv('Zappa_WORKER'):
+                    async with app.state.worker_db_lock:
+                        rows = _read_live_events(projectId, stream_cursor)
+                else:
+                    rows = await asyncio.to_thread(_read_live_events, projectId, stream_cursor)
             except Exception:
                 logging.getLogger('Zappa.live').exception('Live event poll failed')
                 yield 'event: stream-error\ndata: {"retry":true}\n\n'

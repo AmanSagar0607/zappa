@@ -8,7 +8,8 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from '@/components/u
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth, useClerk } from '@clerk/nextjs';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
+import { updateProjectCache } from './project-cache';
 import dynamic from 'next/dynamic';
 import { ChartSkeleton, DashboardSkeleton, ReportSkeleton } from './loading-ui';
 import { Component, type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -888,6 +889,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
     );
   }, [clerkLoaded, isSignedIn, router]);
   const identity = useSWR<User>(clerkLoaded && isSignedIn ? '/api/me' : null, api, { dedupingInterval: 60_000 });
+  const { mutate: mutateProjectScope } = useSWRConfig();
   const workspace = useSWR<Project[]>(clerkLoaded && isSignedIn ? '/api/projects' : null, api, { dedupingInterval: 300_000 });
   const user = identity.data ?? null;
   const projects = workspace.data ?? NO_PROJECTS;
@@ -1246,8 +1248,8 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
   }, [selected]);
 
   const markDomainVerified = useCallback((id: string, verified: boolean) => {
-    setProjects(items => items.some(item => item.id === id && item.verified !== verified) ? items.map(item => item.id === id ? { ...item, verified } : item) : items);
-  }, []);
+    void updateProjectCache(mutateProjectScope, 'verify', id, { verified });
+  }, [mutateProjectScope]);
 
   const loadVerification = useCallback(async () => {
     if (!selected) {
@@ -1283,9 +1285,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
         `/api/projects/${encodeURIComponent(project.id)}/verification/check`,
         { method: 'POST' },
       );
-      setProjects((list) =>
-        list.map((item) => (item.id === project.id ? { ...item, verified: item.verified || result.verified } : item)),
-      );
+      if (result.verified) await updateProjectCache(mutateProjectScope, 'verify', project.id, { verified: true });
       setVerificationNotice(
         result.verified
           ? 'Domain verified via the DNS TXT record.'
@@ -1333,7 +1333,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
         method: 'POST',
         body: JSON.stringify({ name, domain }),
       });
-      setProjects((list) => [...list, created]);
+      await updateProjectCache(mutateProjectScope, 'create', created.id, created);
       setSelected(created.id);
       setName('');
       setDomain('');
@@ -1391,7 +1391,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
     setDeletingProjectId(target.id);
     try {
       await api(`/api/projects/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
-      setProjects((list) => list.filter((item) => item.id !== target.id));
+      await updateProjectCache(mutateProjectScope, 'delete', target.id, {});
       setDeleteTarget(null);
       if (selected === target.id) {
         setSelected('');
@@ -1444,6 +1444,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
   }
 
   function selectTab(next: Tab) {
+    if (project && next === 'sharing') { router.push(`/dashboard/projects/${encodeURIComponent(project.id)}/sharing`); return; }
     if (project && next === 'installation') { router.push(`/dashboard/projects/${encodeURIComponent(project.id)}/developers/installation`); return; }
     if (initialTab && project) { router.push(`/dashboard/home?projectId=${encodeURIComponent(project.id)}#${next}`); return; }
     setTab(next);
@@ -1501,7 +1502,7 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
     /> : null;
 
   if (isHome) {
-    return <HomeDashboard developerContext={developerContext} developerApiOrigin={developerApiOrigin} setup={setup} onExitSetup={() => { if (onboarding) { setOnboarding(false); setSelected(""); window.history.replaceState(null, "", "/dashboard/home"); } }} user={user} projects={projects} busy={busy} error={error} saving={saving} name={name} domain={domain} deleting={Boolean(deletingProjectId)} deleteTarget={deleteTarget} dark={resolvedTheme === 'dark'} setName={setName} setDomain={setDomain} onDomainVerified={markDomainVerified} onRename={async (id, name) => { const result = await api<{ name: string }>(`/api/projects/${encodeURIComponent(id)}/name`, { method: "PATCH", body: JSON.stringify({ name }) }); setProjects(items => items.map(item => item.id === id ? { ...item, name: result.name } : item)); }} onFavourite={async (id, favorite) => { const result = await api<{ is_favorite: boolean }>(`/api/projects/${encodeURIComponent(id)}/favourite`, { method: "PATCH", body: JSON.stringify({ is_favorite: favorite }) }); setProjects((items) => items.map((item) => item.id === id ? { ...item, is_favorite: result.is_favorite } : item)); }} onCreate={createProject} onRetry={() => void load()} onSignOut={() => void logout()} onTheme={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')} onDelete={setDeleteTarget} onConfirmDelete={() => void confirmDeleteProject()} />;
+    return <HomeDashboard developerContext={developerContext} developerApiOrigin={developerApiOrigin} setup={setup} onExitSetup={() => { if (onboarding) { setOnboarding(false); setSelected(""); window.history.replaceState(null, "", "/dashboard/home"); } }} user={user} projects={projects} busy={busy} error={error} saving={saving} name={name} domain={domain} deleting={Boolean(deletingProjectId)} deleteTarget={deleteTarget} dark={resolvedTheme === 'dark'} setName={setName} setDomain={setDomain} onDomainVerified={markDomainVerified} onRename={async (id, name) => { const result = await api<{ name: string }>(`/api/projects/${encodeURIComponent(id)}/name`, { method: "PATCH", body: JSON.stringify({ name }) }); await updateProjectCache(mutateProjectScope, 'rename', id, result); }} onFavourite={async (id, favorite) => { const result = await api<{ is_favorite: boolean }>(`/api/projects/${encodeURIComponent(id)}/favourite`, { method: "PATCH", body: JSON.stringify({ is_favorite: favorite }) }); setProjects((items) => items.map((item) => item.id === id ? { ...item, is_favorite: result.is_favorite } : item)); }} onCreate={createProject} onRetry={() => void load()} onSignOut={() => void logout()} onTheme={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')} onDelete={setDeleteTarget} onConfirmDelete={() => void confirmDeleteProject()} />;
   }
   if (setup) return setup;
 
@@ -1609,10 +1610,11 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
                   </div>
                 </section>
 
-                <div className={s.tabPanel}>
+                <div className={s.tabPanel} data-previous-report={tab === 'analytics' && activeSection === 'overview' && overviewReport.showingPrevious}>
                   {tab === 'analytics' && (
                     <>
                       <ReportToolbar
+                        projectId={selected}
                         preset={preset}
                         range={reportRange}
                         draft={draftRange}
