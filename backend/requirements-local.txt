@@ -6,6 +6,7 @@ httpx==0.28.1
 maxminddb>=2.6,<3
 ua-parser[regex]>=1.0,<2
 psycopg[binary]==3.2.9
+pg8000>=1.31,<2
 python-dotenv==1.2.2
 cryptography==49.0.0
 stripe==17.0.0

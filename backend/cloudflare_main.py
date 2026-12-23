@@ -1,8 +1,7 @@
 """Cloudflare Python Worker adapter for the existing FastAPI application."""
 import asyncio
 import os
-from urllib.parse import quote
-from workers import WorkerEntrypoint, asgi
+from workers import WorkerEntrypoint, asgi, env as worker_env
 
 # Preload heavy dependencies into the deployment snapshot, outside request CPU time.
 import fastapi
@@ -94,7 +93,33 @@ class RequestContextLock:
         return False
 
 lock = RequestContextLock()
-application = None
+def configure_environment(bindings):
+    """Load text bindings; Hyperdrive connection details are request-scoped."""
+    # This creates only an unconnected NullPool engine. Actual credentials and
+    # the request-owned Hyperdrive host are supplied by do_connect below.
+    os.environ['DATABASE_URL'] = 'postgresql+pg8000://'
+    os.environ['Zappa_WORKER'] = '1'
+    for key in ('FRONTEND_URL', 'PUBLIC_API_URL', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'GITHUB_APP_SLUG', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_TOKEN_KEY', 'Zappa_PUBLIC_ORIGIN', 'COOKIE_SECURE', 'VERCEL_INTEGRATION_SLUG', 'VERCEL_INTEGRATION_CLIENT_ID', 'VERCEL_INTEGRATION_CLIENT_SECRET', 'VERCEL_TOKEN_KEY', 'CLERK_ISSUER', 'CLERK_JWKS_URL', 'CLERK_AUTHORIZED_PARTIES', 'CLERK_WEBHOOK_SECRET', 'GEO_FORWARD_SECRET', 'GEO_CF_HMAC_SECRET', 'SHARE_CARD_SECRET', 'ADMIN_CLERK_USER_IDS', 'CLERK_SECRET_KEY'):
+        value = getattr(bindings, key, None)
+        if value is not None: os.environ[key] = str(value)
+
+
+# Build FastAPI routes outside the incoming request CPU budget.
+# workers.env supports global binding access; network I/O stays in handlers.
+configure_environment(worker_env)
+from main import app as application, engine as database_engine
+application.state.worker_db_lock = lock
+
+
+@sqlalchemy.event.listens_for(database_engine, 'do_connect')
+def configure_database_connection(dialect, connection_record, args, params):
+    # Hyperdrive.host cannot be read in global scope. Resolve all connection
+    # properties when SQLAlchemy opens a socket inside a request/cron handler.
+    db = worker_env.HYPERDRIVE
+    params.update(user=str(db.user), password=str(db.password),
+                  database=str(db.database), host=str(db.host),
+                  port=int(db.port), ssl_context=False)
+
 
 
 async def synchronize_admin_directory():
@@ -154,22 +179,8 @@ async def worker_application(scope, receive, send):
 
 class Default(WorkerEntrypoint):
     async def fetch(self, request):
-        global application
         # Hyperdrive's synchronous sockets must not be shared across requests.
         async with lock:
-            if application is None:
-                db = self.env.HYPERDRIVE
-                user = quote(str(db.user), safe='')
-                password = quote(str(db.password), safe='')
-                database = quote(str(db.database), safe='')
-                os.environ['DATABASE_URL'] = f'postgresql+pg8000://{user}:{password}@{db.host}:{db.port}/{database}'
-                os.environ['Zappa_WORKER'] = '1'
-                for key in ('FRONTEND_URL', 'PUBLIC_API_URL', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'GITHUB_APP_SLUG', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_TOKEN_KEY', 'Zappa_PUBLIC_ORIGIN', 'COOKIE_SECURE', 'VERCEL_INTEGRATION_SLUG', 'VERCEL_INTEGRATION_CLIENT_ID', 'VERCEL_INTEGRATION_CLIENT_SECRET', 'VERCEL_TOKEN_KEY', 'CLERK_ISSUER', 'CLERK_JWKS_URL', 'CLERK_AUTHORIZED_PARTIES', 'CLERK_WEBHOOK_SECRET', 'GEO_FORWARD_SECRET', 'GEO_CF_HMAC_SECRET', 'SHARE_CARD_SECRET', 'ADMIN_CLERK_USER_IDS', 'CLERK_SECRET_KEY'):
-                    value = getattr(self.env, key, None)
-                    if value is not None: os.environ[key] = str(value)
-                from main import app
-                application = app
-                app.state.worker_db_lock = lock
             try:
                 await prepare_clerk_keys(request)
             except Exception as exc:
@@ -181,21 +192,7 @@ class Default(WorkerEntrypoint):
             return await asgi.fetch(worker_application, request, self.env, self.ctx)
 
     async def scheduled(self, controller, env=None, ctx=None):
-        global application
         async with lock:
-            if application is None:
-                db = self.env.HYPERDRIVE
-                user = quote(str(db.user), safe='')
-                password = quote(str(db.password), safe='')
-                database = quote(str(db.database), safe='')
-                os.environ['DATABASE_URL'] = f'postgresql+pg8000://{user}:{password}@{db.host}:{db.port}/{database}'
-                os.environ['Zappa_WORKER'] = '1'
-                for key in ('FRONTEND_URL', 'PUBLIC_API_URL', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'GITHUB_APP_SLUG', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_TOKEN_KEY', 'Zappa_PUBLIC_ORIGIN', 'COOKIE_SECURE', 'VERCEL_INTEGRATION_SLUG', 'VERCEL_INTEGRATION_CLIENT_ID', 'VERCEL_INTEGRATION_CLIENT_SECRET', 'VERCEL_TOKEN_KEY', 'CLERK_ISSUER', 'CLERK_JWKS_URL', 'CLERK_AUTHORIZED_PARTIES', 'CLERK_WEBHOOK_SECRET', 'GEO_FORWARD_SECRET', 'GEO_CF_HMAC_SECRET', 'SHARE_CARD_SECRET', 'ADMIN_CLERK_USER_IDS', 'CLERK_SECRET_KEY'):
-                    value = getattr(self.env, key, None)
-                    if value is not None: os.environ[key] = str(value)
-                from main import app
-                application = app
-                app.state.worker_db_lock = lock
             import main
             # The existing midnight retention trigger remains unchanged. A
             # separate hourly trigger reconciles registrations without running

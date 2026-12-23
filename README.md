@@ -14,6 +14,8 @@ The owner console lives at `/admin`, with Overview, Users, User detail, Projects
 
 Do not put `ADMIN_CLERK_USER_IDS` or `CLERK_SECRET_KEY` in a `NEXT_PUBLIC_` variable. The current production API is a Cloudflare Python Worker (the older Render deployment is not the active API). Configure these as Worker bindings; `backend/cloudflare_main.py` loads them into the Python environment while preserving the live adapter's asynchronous Clerk key retrieval, request-scoped database lock, and public-sharing configuration. The same FastAPI code also supports ordinary PostgreSQL-backed ASGI hosting. Do not deploy an older adapter over these fixes.
 
+The Worker builds the FastAPI application and registers its routes in global startup, outside incoming requests' CPU budgets. Its unconnected `NullPool` engine resolves Hyperdrive credentials, host, and port through SQLAlchemy's `do_connect` hook inside each request or scheduled handler. Do not move application imports into `fetch`, read `Hyperdrive.host` at global startup, or retain connected sockets across requests. `python -m unittest test_worker_startup test_worker_admin` checks startup without network I/O and fresh connection bindings; local requirements include the production Worker database driver for these checks.
+
 ### Synchronize registered users
 
 Local `clerk_profiles.created_at` is the first time the API observed an account, **not** the account's Clerk signup date. To include people who registered but never opened Zappa, apply the additive migration and reconcile the entire Clerk directory before relying on registration totals:
