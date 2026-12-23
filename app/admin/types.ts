@@ -1,0 +1,9 @@
+export type AdminUser = { id: string; name: string | null; email: string | null; signup_method: string | null; available_methods: string[]; signup_at: string | null; last_sign_in_at: string | null; last_app_activity_at: string | null; project_count: number; event_count: number };
+export type AdminProject = { id: string; name: string; domain: string; owner: { id: string; name: string | null; email: string | null }; verified: boolean; event_count: number; last_event_at: string | null; retention_days: number };
+export type IdentitySync = { status: 'ready' | 'pending' | 'stale' | 'unavailable'; last_synced_at: string | null; clerk_total: number | null; local_total: number; error: string | null };
+export type Overview = { generated_at: string; users: { total: number | null; new_today: number | null; new_7d: number | null; new_30d: number | null; active_7d: number | null }; projects_total: number; retained_events_total: number; signup_series: { date: string; count: number }[]; identity_sync: IdentitySync };
+export type PageResult<T> = { rows: T[]; total: number; page: number; page_size: number; identity_sync?: IdentitySync };
+export type UserDetail = { user: AdminUser; projects: AdminProject[]; projects_total?: number; page?: number; page_size?: number; identity_sync?: IdentitySync };
+export type SystemHealth = { database: { status: string }; retention: { enabled: boolean; interval_hours: number; last_run_at: string | null; last_totals: Record<string, unknown> | null; scope: string }; rate_limits: { available: boolean; window_seconds: number | null; observed_buckets: number | null; description: string }; ingestion_errors: { available: boolean; description: string }; notes: string[] };
+export type AdminSection = 'overview' | 'users' | 'user' | 'projects' | 'system';
+export type AdminData = Overview | PageResult<AdminUser> | PageResult<AdminProject> | UserDetail | SystemHealth;

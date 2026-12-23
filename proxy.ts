@@ -9,7 +9,7 @@ function isPublicApiPath(pathname: string) {
 }
 
 function isProtectedPage(pathname: string) {
-  return pathname === '/dashboard' || pathname.startsWith('/dashboard/') || pathname === '/account' || pathname.startsWith('/account/');
+  return pathname === '/dashboard' || pathname.startsWith('/dashboard/') || pathname === '/account' || pathname.startsWith('/account/') || pathname === '/admin' || pathname.startsWith('/admin/');
 }
 
 function isProtectedApi(pathname: string) {
@@ -19,7 +19,10 @@ function isProtectedApi(pathname: string) {
 const clerkProxy = clerkConfigured
   ? clerkMiddleware(async (auth, request) => {
       const pathname = request.nextUrl.pathname;
-      if (isProtectedPage(pathname) || isProtectedApi(pathname)) await auth.protect();
+      // Admin handlers perform their own JWT check and preserve explicit 401/403
+      // responses instead of Clerk's concealment response for anonymous APIs.
+      const adminApi = pathname === '/api/admin' || pathname.startsWith('/api/admin/');
+      if (isProtectedPage(pathname) || (isProtectedApi(pathname) && !adminApi)) await auth.protect();
     }, {
       // Keep Clerk's edge check aligned with the API's `azp` allowlist. Without
       // this, requests from the production app can be rejected before the rewrite
@@ -49,5 +52,5 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
 }
 
 export const config = {
-  matcher: ['/dashboard(.*)', '/account(.*)', '/api(.*)'],
+  matcher: ['/dashboard(.*)', '/account(.*)', '/admin(.*)', '/api(.*)'],
 };

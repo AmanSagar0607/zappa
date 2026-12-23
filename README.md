@@ -2,6 +2,42 @@
 
 Revenue and acquisition analytics for SaaS founders, indie hackers and developers. Zappa preserves the existing Next.js dashboard, FastAPI collector/reporting service, and compatible browser/NPM tracking SDKs.
 
+## Read-only platform administration
+
+The owner console lives at `/admin`, with Overview, Users, User detail, Projects, and System health. It reuses Zappa's dashboard header, navigation, tables, charts, fonts, and theme. There are no delete, suspend, impersonation, billing, or plan controls. Account identity is visible only to administrators; customer-site usage is aggregated per account or project. Visitor/session identifiers and individual visitor events are never returned by the admin API.
+
+### Grant administrator access
+
+1. Find the person's **Clerk user ID** (`user_...`) in the same Clerk instance used by Zappa. Configure `ADMIN_CLERK_USER_IDS` on the **backend** as a comma-separated list of exact user IDs. Empty or absent configuration denies everyone. Email addresses, browser metadata, and project API keys do not grant administration access.
+2. Keep the existing Clerk issuer, JWKS, and authorized frontend origins configured. Next.js forwards the signed-in user's verified session to the backend. Every `/api/admin/*` request, including CSV export and requests made directly to the backend origin, checks the allowlist independently. Anonymous/invalid sessions receive 401; authenticated non-admins receive 403. No admin directory response is browser/CDN cached.
+3. Restart/redeploy the backend after changing server configuration, then sign in and visit `/admin`. Remove a user ID and redeploy to revoke that person's administrator permission. No database role change or frontend allowlist is needed.
+
+Do not put `ADMIN_CLERK_USER_IDS` or `CLERK_SECRET_KEY` in a `NEXT_PUBLIC_` variable. The current production API is a Cloudflare Python Worker (the older Render deployment is not the active API). Configure these as Worker bindings; `backend/cloudflare_main.py` loads them into the Python environment while preserving the live adapter's asynchronous Clerk key retrieval, request-scoped database lock, and public-sharing configuration. The same FastAPI code also supports ordinary PostgreSQL-backed ASGI hosting. Do not deploy an older adapter over these fixes.
+
+### Synchronize registered users
+
+Local `clerk_profiles.created_at` is the first time the API observed an account, **not** the account's Clerk signup date. To include people who registered but never opened Zappa, apply the additive migration and reconcile the entire Clerk directory before relying on registration totals:
+
+```powershell
+cd backend
+# Use the existing PostgreSQL database and server-only Clerk credentials.
+# CLERK_SECRET_KEY must belong to the production/development instance being counted.
+alembic upgrade head
+python sync_clerk_users.py
+```
+
+Run the migration **before** deploying the new API. Configure `CLERK_SECRET_KEY` in the sync process environment and subscribe the existing `/api/clerk-webhook` endpoint to `user.created`, `user.updated`, and `user.deleted`, with its matching server-only `CLERK_WEBHOOK_SECRET`. Svix signature verification, delivery receipts, timestamp ordering, and deletion tombstones protect the mirror from replayed or out-of-order deliveries. Verified deliveries update the reconciled count as membership changes; webhook delivery lag means this is eventually consistent. Rerun the sync command at least hourly and after webhook outages; it checks the paginated directory against Clerk's user count before marking synchronization ready. Admin endpoints remain GET-only: directory maintenance is performed by the sync command and verified webhooks, not a browser button.
+
+The overview exposes synchronization state and freshness. An incomplete/failed sync must not be interpreted as zero registered users. Compare the reconciled Clerk count with the same Clerk instance's dashboard, not a different test/production instance. Name, primary email, true signup date, last sign-in, and currently available sign-in methods come from Clerk. The original signup method is shown as **Unknown** when there is no reliable historical evidence; linked OAuth providers are not silently relabeled as the original signup method. A missing sign-in timestamp means the account has never signed in or Clerk has not provided it.
+
+**Active users** means accounts making authenticated requests to Zappa during the last seven days, recorded prospectively after this migration and throttled to one timestamp update per minute. It does not count visitors to customers' websites. Event totals are **retained events**, subject to each project's retention window, not all-time accepted-event totals. Signup windows and trend dates use UTC.
+
+System health shows existing database/retention configuration and current rate-limit observations. Retention state held in application memory describes only that running instance; it is not a durable history of every cron job. Historical ingestion errors, rejected-request totals, and failed retention-job counts are explicitly unavailable unless recorded by the existing system. No synthetic historical health charts are generated.
+
+The Users table supports server-side search, filters, sorting, pagination, and filtered CSV export. Exports are bounded, require the same admin session, and neutralize spreadsheet formulas in user-supplied cells. Keep downloaded account exports private.
+
+See the backend admin tests and frontend admin proxy tests for denial, aggregation, synchronization, and export coverage. PostgreSQL integration tests use `TEST_DATABASE_URL` and an isolated schema; never point a test suite at the production database.
+
 ## Local setup
 
 Requirements: Node.js 20.9+, Python 3.10+, PostgreSQL 14+, and a Clerk application. Copy `.env.example` and `backend/.env.example` to local `.env` files, configure Clerk's publishable/secret keys, issuer and exact authorized frontend origins, and provide a local PostgreSQL `DATABASE_URL`. Keep all secret keys outside browser code and source control. Email/password signup, verification, recovery, Google/GitHub social sign-in (after provider setup), and account management are handled by Clerk; GitHub repository installation is a separate integration.
