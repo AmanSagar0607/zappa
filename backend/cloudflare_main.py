@@ -97,6 +97,47 @@ lock = RequestContextLock()
 application = None
 
 
+async def synchronize_admin_directory():
+    """Fetch with Workers I/O, then reconcile through the shared database code."""
+    from admin_identity import synchronize
+    import main
+    key = os.getenv('CLERK_SECRET_KEY', '')
+    if not key:
+        raise RuntimeError('Clerk directory credential is not configured')
+
+    async def read(path):
+        response = await asyncio.wait_for(worker_fetch(
+            'https://api.clerk.com/v1/' + path,
+            headers={'Authorization': 'Bearer ' + key, 'Accept': 'application/json'},
+            redirect='manual'), timeout=15)
+        if response.status != 200:
+            raise RuntimeError('Clerk directory request failed')
+        body = await response.text()
+        if len(body) > 8_000_000:
+            raise ValueError('Clerk directory page exceeds the synchronization bound')
+        return json.loads(body)
+
+    before = await read('users/count')
+    count = before.get('total_count') if isinstance(before, dict) else None
+    if type(count) is not int or not 0 <= count <= 10_000:
+        raise ValueError('Clerk directory count exceeds the synchronization bound')
+    users = []
+    for offset in range(0, count, 100):
+        page = await read(f'users?limit=100&offset={offset}&order_by=%2Bcreated_at')
+        if not isinstance(page, list) or len(page) > 100:
+            raise ValueError('Invalid Clerk directory page')
+        users.extend(page)
+    after = await read('users/count')
+    if after != before or len(users) != count:
+        raise ValueError('Clerk directory changed during synchronization')
+
+    class Snapshot:
+        def count(self): return count
+        def page(self, offset, limit): return users[offset:offset + limit]
+
+    return synchronize(main.engine, Snapshot(), max_users=10_000)
+
+
 async def worker_application(scope, receive, send):
     # Workers drives ASGI lifespan for every request; maintenance runs by Cron.
     if scope['type'] == 'lifespan':
@@ -156,5 +197,9 @@ class Default(WorkerEntrypoint):
                 application = app
                 app.state.worker_db_lock = lock
             import main
-            if main.RETENTION_INTERVAL_HOURS > 0:
+            # The existing midnight retention trigger remains unchanged. A
+            # separate hourly trigger reconciles registrations without running
+            # customer retention more often.
+            if main.RETENTION_INTERVAL_HOURS > 0 and str(getattr(controller, 'cron', '')) != '15 * * * *':
                 await main.retention_once()
+            await synchronize_admin_directory()
