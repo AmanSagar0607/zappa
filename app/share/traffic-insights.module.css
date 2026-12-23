@@ -27,12 +27,16 @@
 .metrics b { margin-left:3px; font-size:12px; }
 .online { width:fit-content; display:flex; align-items:center; gap:7px; margin-top:10px; padding:3px 8px; border:1px solid var(--glass-edge); border-radius:999px; background:color-mix(in srgb,currentColor 5%,transparent); }
 .online i { width:6px; height:6px; border-radius:50%; background:currentColor; animation:ripple 2s ease-out infinite; }
-.sparkline { position:relative; height:48px; margin-top:10px; }
-.sparkline svg { display:block; width:100%; height:100%; }
-.graphControl { position:absolute; inset:0; width:100%; border:0; border-radius:4px; background:transparent; cursor:crosshair; }
-.graphControl:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
-.guide { position:absolute; top:100%; height:20px; border-left:1px dotted currentColor; opacity:.6; pointer-events:none; }
-.tooltip { position:absolute; z-index:2; top:calc(100% + 20px); left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% + 28px); display:flex; flex-wrap:wrap; justify-content:center; gap:5px 8px; border:1px solid var(--glass-edge); border-radius:999px; padding:5px 8px; background:var(--glass-fill); backdrop-filter:blur(12px); box-shadow:0 2px 6px rgb(0 0 0 / .12); font-size:10px; }
+.sparkline { position:relative; margin-top:8px; border-radius:5px; }
+.sparkline:focus-visible { outline:2px solid currentColor; outline-offset:4px; }
+.chartCanvas { height:90px; width:100%; overflow:hidden; }
+/* Liveline's 108px canvas plots through y=83, including the 6.5px endpoint
+   halo. Crop below that at y=90: its low-alpha native date text begins at
+   y=92. DOM labels below retain contrast over both transparent glass themes. */
+.chartDates { display:flex; justify-content:space-between; gap:8px; height:14px; font-size:10px; font-weight:500; line-height:14px; font-variant-numeric:tabular-nums; }
+.chartDates time { padding-inline:3px; border-radius:3px; color:var(--glass-ink); background:light-dark(rgb(255 255 255 / .8),rgb(20 21 24 / .8)); }
+.chartDetail { margin:5px 0 0; min-height:14px; font-size:10px; line-height:14px; opacity:.75; text-align:center; font-variant-numeric:tabular-nums; }
+.chartFallback { display:flex; min-height:72px; align-items:center; justify-content:center; margin-top:10px; font-size:11px; opacity:.75; text-align:center; }
 .skeleton { height:72px; border-radius:8px; background:linear-gradient(100deg,transparent 20%,currentColor 50%,transparent 80%) 100% / 200% 100%; opacity:.1; animation:shimmer 1.5s linear infinite; }
 @keyframes ripple { from { box-shadow:0 0 0 1px currentColor; } to { box-shadow:0 0 0 5px transparent; } }
 @keyframes shimmer { to { background-position:-100%; } }

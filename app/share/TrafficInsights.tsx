@@ -2,9 +2,10 @@
 
 import { useEffect, useId, useState } from 'react';
 import { TrafficSparkline } from './TrafficSparkline';
+import type { TrafficPoint } from './traffic-chart-data';
 import glass from './traffic-insights.module.css';
 
-export type TrafficPoint = { date: string; visitors?: number; pageviews?: number };
+export type { TrafficPoint } from './traffic-chart-data';
 type Report = {
   metrics: { visitors?: number; pageviews?: number };
   realtime?: { active_visitors: number };
@@ -66,7 +67,8 @@ export default function TrafficInsights({ apiUrl, days = 30, theme = 'system', c
   const { visitors, pageviews } = report?.metrics ?? {};
   const online = report?.realtime?.active_visitors;
   const loading = Boolean(apiUrl && !current);
-  const hasSeries = report?.series?.some(point => typeof point.visitors === 'number');
+  const chartMetric = report?.series?.some(point => typeof point.visitors === 'number') ? 'visitors' : 'pageviews';
+  const hasSeries = report?.series?.some(point => typeof point[chartMetric] === 'number' && Number.isFinite(point[chartMetric]));
   const hasData = visitors !== undefined || pageviews !== undefined || Boolean(online) || hasSeries;
 
   return <article className={glass.widget} data-theme-mode={theme} aria-labelledby={heading} aria-busy={loading}>
@@ -86,7 +88,7 @@ export default function TrafficInsights({ apiUrl, days = 30, theme = 'system', c
             {pageviews !== undefined && <span>Page views <b>{pageviews.toLocaleString()}</b></span>}
           </div>
           {typeof online === 'number' && online > 0 && <div className={glass.online}><i aria-hidden="true" />{online.toLocaleString()} online</div>}
-          {!compact && hasSeries && report?.series && <TrafficSparkline key={apiUrl} points={report.series} />}
+          {!compact && hasSeries && report?.series && <TrafficSparkline key={apiUrl} points={report.series} metric={chartMetric} days={days} theme={theme} />}
         </>}
   </article>;
 }

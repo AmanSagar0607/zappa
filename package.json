@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
-    "build": "node --test app/api/public/insights/route.test.cjs app/dashboard/ai-traffic/data.test.cjs components/reui/table.test.cjs && next build",
+    "build": "node --test app/api/public/insights/route.test.cjs app/dashboard/ai-traffic/data.test.cjs app/share/traffic-chart-data.test.cjs components/reui/table.test.cjs && next build",
     "start": "next start"
   },
   "dependencies": {
@@ -22,6 +22,7 @@
     "date-fns": "^4.4.0",
     "i18n-iso-countries": "^7.14.0",
     "jotai": "^3.1.0",
+    "liveline": "^0.0.7",
     "lucide-react": "^1.88.0",
     "maplibre-gl": "^6.19.0",
     "moment-timezone": "^0.5.48",

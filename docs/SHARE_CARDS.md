@@ -46,4 +46,12 @@ Apply Alembic migration `0015_public_sharing` before serving this version. Set a
 
 Allow framing `/embed/insights` on destination websites; do not apply `X-Frame-Options: SAMEORIGIN` or restrictive `frame-ancestors` policies to that public route. Owner settings remain authenticated.
 
+## Shared card chart
+
+The sharing preview and `/embed/insights` both use the same Liveline chart. It draws real daily UTC visitor buckets, or page views when only that metric is published. Period totals continue to come directly from `metrics`; daily visitor counts are never summed into a period total. Hover or drag to inspect a day, or focus the chart and use arrow keys, Home, End, and Escape. System/light/dark modes and reduced-motion preferences apply to the canvas as well as the card.
+
+The chart spans the selected 7, 30, or 90 days. Its endpoint represents the current UTC day's count, updated by the existing polling. Missing dates/permissions are never filled with invented zeros, and old history is never extended into a new observation. Incomplete, single-day, or old snapshots receive a text state instead of an invented continuous line. The compact badge deliberately omits the chart. Websites that build their own graph from the public API must update their own renderer; iframe embeds automatically use this shared component.
+
+Chart adapter check: `node --test app/share/traffic-chart-data.test.cjs`. For local visual checks only, run `node scripts/liveline-mock-api.cjs`, start Next with `BACKEND_URL=http://127.0.0.1:8124`, and open `/embed/insights?token=visitors&days=30&theme=light`. Tokens `pageviews`, `zero`, `single`, `gaps`, `past`, `no-history`, `revoked`, and `error` select clearly labeled fixtures. The fixture is a separate local server and never writes production analytics.
+
 Unit checks: `python -m unittest test_public_sharing test_api_keys -v` from `backend`. These use isolated in-memory unit databases and never read or mutate the production database.
