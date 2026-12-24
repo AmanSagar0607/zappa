@@ -3,14 +3,12 @@ import Link from 'next/link';
 import { ShieldCheck, ArrowUpRight } from 'lucide-react';
 import ZappaWordmark from '@/app/zappa-wordmark';
 import ThemeToggle from '@/app/theme-toggle';
-import { GalleryBackdrop } from './gallery-backdrop';
 import s from './cta-02.module.css';
 
 export function SectionCta({ children, badge, countdown }: { children: ReactNode; badge: string; countdown: ReactNode }) {
   return <section className={s.stage} aria-labelledby="waitlist-title">
     <header className={s.nav}><Link href="/" aria-label="Zappa home"><ZappaWordmark /></Link><div><ThemeToggle iconOnly /><Link href="/dashboard/home">Open dashboard <ArrowUpRight size={15} aria-hidden="true" /></Link></div></header>
     <div className={s.body}>
-      <GalleryBackdrop />
       <div className={s.copy}>
         <p className={s.badge} data-keep-out="box"><span />{badge}</p>
         <h1 id="waitlist-title" data-keep-out="lines">A clearer view.<br /><span>Get <em>early access.</em></span></h1>
