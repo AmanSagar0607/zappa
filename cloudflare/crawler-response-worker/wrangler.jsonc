@@ -1,0 +1,13 @@
+{
+  "name": "zappa-crawler-response",
+  "main": "index.mjs",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "amansagar.in/*", "zone_name": "amansagar.in" },
+    { "pattern": "www.amansagar.in/*", "zone_name": "amansagar.in" }
+  ],
+  "services": [{ "binding": "ZAPPA_API", "service": "crease-api" }],
+  "vars": { "ZAPPA_PROJECT_ID": "84c2023d-95b1-46ee-a6d2-3c3ebf1623ee" },
+  "observability": { "enabled": true }
+}
