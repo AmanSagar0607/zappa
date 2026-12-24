@@ -515,6 +515,8 @@ admin_service = AdminService(engine, system_snapshot=lambda: {
     'retention_last_totals': getattr(app.state, 'retention_last_totals', None),
 })
 admin_service.install(app, session_user)
+import launch_settings
+launch_settings.install(app, engine, admin_service.require_admin)
 
 async def analytics_user(request: Request):
     credential = api_credentials.optional(request, 'analytics:read', request.path_params.get('project_id'))

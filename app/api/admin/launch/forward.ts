@@ -1,0 +1,18 @@
+import { auth } from '@clerk/nextjs/server';
+export async function forward(request: Request, path: string, write = false) {
+  const headers = { 'Cache-Control': 'private, no-store' };
+  if (write && request.headers.get('origin') !== new URL(request.url).origin) return Response.json({ detail: 'Invalid origin' }, { status: 403, headers });
+  const session = await auth(); const token = session.userId ? await session.getToken() : null;
+  if (!token) return Response.json({ detail: 'Sign in required' }, { status: 401, headers });
+  const backend = process.env.BACKEND_URL;
+  if (!backend) return Response.json({ detail: 'Backend unavailable' }, { status: 503, headers });
+  let body: string | undefined;
+  if (write) {
+    const reader = request.body?.getReader(); const decoder = new TextDecoder();
+    let raw = '', size = 0;
+    if (reader) while (true) { const chunk = await reader.read(); if (chunk.done) break; size += chunk.value.byteLength; if (size > 1024) { await reader.cancel(); return Response.json({ detail: 'Request too large' }, { status: 413, headers }); } raw += decoder.decode(chunk.value, { stream: true }); }
+    raw += decoder.decode();
+    try { const data = JSON.parse(raw); if (!data || typeof data.waitlist_enabled !== 'boolean' || Object.keys(data).length !== 1) throw Error(); body = JSON.stringify(data); } catch { return Response.json({ detail: 'Expected waitlist_enabled boolean' }, { status: 422, headers }); }
+  }
+  try { const url = new URL('/api/admin/launch/' + path, backend); if (!write) url.search = new URL(request.url).search; const response = await fetch(url, { method: write ? 'PATCH' : 'GET', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000) }); return new Response(response.body, { status: response.status, headers: { ...headers, 'Content-Type': 'application/json' } }); } catch { return Response.json({ detail: 'Service unavailable' }, { status: 502, headers }); }
+}

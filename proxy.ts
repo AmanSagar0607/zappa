@@ -17,7 +17,7 @@ const collectCrawlerRequest = (() => {
   }
 })();
 
-const publicApiPaths = new Set(['/api/events', '/api/ai-crawlers', '/api/waitlist', '/api/clerk-webhook']);
+const publicApiPaths = new Set(['/api/events', '/api/ai-crawlers', '/api/waitlist', '/api/clerk-webhook', '/api/launch-mode']);
 
 function isPublicApiPath(pathname: string) {
   return publicApiPaths.has(pathname) || pathname === '/api/public/insights' || pathname.startsWith('/api/payment-webhooks/');
@@ -31,9 +31,24 @@ function isProtectedApi(pathname: string) {
   return pathname.startsWith('/api/') && !isPublicApiPath(pathname);
 }
 
+async function launchRedirect(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (path === '/waitlist' || path.startsWith('/sign-in') || path.startsWith('/api/') || path.startsWith('/admin') || path.startsWith('/_next/') || /\.[a-z0-9]+$/i.test(path)) return;
+  const backend = process.env.BACKEND_URL;
+  if (!backend) return;
+  try {
+    const response = await fetch(new URL('/api/launch-mode', backend), { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+    if (response.ok && (await response.json()).waitlist_enabled === true) {
+      const url = request.nextUrl.clone(); url.pathname = '/waitlist'; url.search = '';
+      return NextResponse.redirect(url);
+    }
+  } catch { /* Public pages remain available if launch configuration is unavailable. */ }
+}
+
 const clerkProxy = clerkConfigured
   ? clerkMiddleware(async (auth, request) => {
       const pathname = request.nextUrl.pathname;
+      if (process.env.BACKEND_URL && !pathname.startsWith('/api/')) { const session = await auth(); if (!session.userId) { const redirect = await launchRedirect(request); if (redirect) return redirect; } }
       // Admin handlers perform their own JWT check and preserve explicit 401/403
       // responses instead of Clerk's concealment response for anonymous APIs.
       const adminApi = pathname === '/api/admin' || pathname.startsWith('/api/admin/');
@@ -66,6 +81,7 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
     signInUrl.search = '';
     return NextResponse.redirect(signInUrl);
   }
+  if (process.env.BACKEND_URL) return launchRedirect(request).then(redirect => redirect || NextResponse.next());
   return NextResponse.next();
 }
 

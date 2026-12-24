@@ -4,6 +4,12 @@ Revenue and acquisition analytics for SaaS founders, indie hackers and developer
 
 ## Read-only platform administration
 
+### Public launch settings
+
+Owners can open `/admin/launch` to enable the public waitlist or reopen the normal site. The setting is persisted in PostgreSQL by migration `0017_launch_settings`; saving takes effect on subsequent uncached requests without redeployment. Waitlist mode initially defaults to enabled. Anonymous public and dashboard/signup requests redirect to `/waitlist`, while verified signed-in customers retain their dashboards. Sign-in and admin entry points remain available, with existing backend authorization still enforced. Tracking APIs and static assets remain available. If the launch-mode service is unavailable, the public gate fails open so a settings outage does not lock out the website.
+
+The launch page also lists consented waitlist emails with pagination. Its GET/PATCH settings and submission-list endpoints enforce the exact backend admin allowlist; the frontend mutation proxy also checks same-origin requests and bounds/validates the request body. The public mode endpoint returns only a boolean and never emails. Analytics administration remains read-only; launch configuration is the explicit owner-write exception. The signup confirmation promises a notification when access opens; it does not claim that a confirmation email was automatically sent. This feature does not add email delivery.
+
 The owner console lives at `/admin`, with Overview, Users, User detail, Projects, and System health. It reuses Zappa's dashboard header, navigation, tables, charts, fonts, and theme. There are no delete, suspend, impersonation, billing, or plan controls. Account identity is visible only to administrators; customer-site usage is aggregated per account or project. Visitor/session identifiers and individual visitor events are never returned by the admin API.
 
 ### Grant administrator access

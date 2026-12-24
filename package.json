@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
-    "build": "node --test app/api/public/insights/route.test.cjs app/dashboard/ai-traffic/data.test.cjs app/share/traffic-chart-data.test.cjs components/reui/table.test.cjs app/api/admin/proxy-route.test.cjs app/admin/server-access.test.cjs proxy.test.cjs && next build",
+    "build": "node --test app/api/public/insights/route.test.cjs app/dashboard/ai-traffic/data.test.cjs app/share/traffic-chart-data.test.cjs components/reui/table.test.cjs app/api/admin/proxy-route.test.cjs app/admin/server-access.test.cjs proxy.test.cjs proxy-launch.test.cjs app/api/admin/launch/forward.test.cjs && next build",
     "start": "next start"
   },
   "dependencies": {

@@ -29,7 +29,7 @@ export default function WaitlistForm() {
       });
       if (!response.ok) throw new Error(response.status === 429 ? 'Please wait a moment before trying again.' : 'We couldn’t add you just now. Please try again.');
       setState('success');
-      setMessage('You’re on the list. We’ll be in touch when there’s news.');
+      setMessage('You’re on the list! We’ll email you when early access opens.');
       form.reset();
     } catch (error) {
       setState('error');
