@@ -546,25 +546,25 @@ export default function OverviewV1({ projectId, pageviews, report, loading, erro
               </section>}
             </div>}
 
-            <section className={s.inactiveSection} aria-label="Not active yet" data-preview-reveal data-preview-visible={previewMotion ? 'false' : undefined}>
+            <section className={s.inactiveSection} aria-label="Additional reporting" data-preview-reveal data-preview-visible={previewMotion ? 'false' : undefined}>
               <div className={s.inactiveHeading}>
                 <span className={s.eyebrow}>NOT ACTIVE YET · {Number(!conversionEvent) + Number(report.campaigns.length === 0) + 1}</span>
-                <span>These move up when matching data arrives.</span>
+                <span>Configure report metrics and review data requirements.</span>
               </div>
               <div className={s.inactiveCards}>
                 {!conversionEvent && <article className={s.inactiveCard}>
-                  <SectionHeading icon={<Target aria-hidden="true" />}>Conversion goals</SectionHeading>
-                  <p>Not configured. Add a goal to measure converted visitors and conversion rate.</p>
+                  <SectionHeading icon={<Target aria-hidden="true" />}>Conversion tracking</SectionHeading>
+                  <p>No conversion event is selected for this report. Review your goals and choose the event you want to measure.</p>
                   <a href="#goals" onClick={(event) => { event.preventDefault(); onNavigate('goals'); }}>Add a goal →</a>
                 </article>}
                 {report.campaigns.length === 0 && <article className={s.inactiveCard}>
                   <SectionHeading icon={<Megaphone aria-hidden="true" />}>Campaigns</SectionHeading>
-                  <p>Campaign reporting appears when visitors arrive with UTM campaign parameters.</p>
+                  <p>No campaign activity is recorded in this report. Use UTM parameters on incoming links to identify campaign traffic.</p>
                   <a href="#campaigns" onClick={(event) => { event.preventDefault(); onNavigate('campaigns'); }}>Campaign setup →</a>
                 </article>}
                 <article className={s.inactiveCard} id="revenue">
                   <SectionHeading icon={<CircleDollarSign aria-hidden="true" />}>Revenue</SectionHeading>
-                  <p>No verified revenue recorded. Browser events are never treated as revenue.</p>
+                  <p>Revenue requires verified payment data from a connected integration. Review the revenue section for setup and availability.</p>
                   <a href="#revenue" onClick={(event) => { event.preventDefault(); onNavigate('revenue'); }}>What’s required →</a>
                 </article>
               </div>
