@@ -2,6 +2,8 @@
 
 Revenue and acquisition analytics for SaaS founders, indie hackers and developers. Zappa preserves the existing Next.js dashboard, FastAPI collector/reporting service, and compatible browser/NPM tracking SDKs.
 
+**Continuing development? Read [DEVELOPER_HANDOFF.md](DEVELOPER_HANDOFF.md)** for the active production services, latest release, local setup, deployment procedure, verified checks and unresolved email/monitoring work. It contains no private credentials.
+
 ## Read-only platform administration
 
 ### Public launch settings
@@ -64,7 +66,7 @@ See the backend admin tests and frontend admin proxy tests for denial, aggregati
 
 ## Local setup
 
-Requirements: Node.js 20.9+, Python 3.10+, PostgreSQL 14+, and a Clerk application. Copy `.env.example` and `backend/.env.example` to local `.env` files, configure Clerk's publishable/secret keys, issuer and exact authorized frontend origins, and provide a local PostgreSQL `DATABASE_URL`. Keep all secret keys outside browser code and source control. Email/password signup, verification, recovery, Google/GitHub social sign-in (after provider setup), and account management are handled by Clerk; GitHub repository installation is a separate integration.
+Requirements: Node.js 20.9+, a compatible local Python installation, PostgreSQL 14+, and a Clerk application. Create a root `.env.local` for frontend settings and copy `backend/.env.example` to `backend/.env`; there is no root `.env.example` currently. Configure Clerk's publishable/secret keys, issuer and exact authorized frontend origins, and provide a local PostgreSQL `DATABASE_URL`. Export `DATABASE_URL` in the terminal before running Alembic; its migration environment does not load dotenv itself. See the handoff for tested Python versions and the separate Worker toolchain requirement. Keep all secret keys outside browser code and source control. Email/password signup, verification, recovery, Google/GitHub social sign-in (after provider setup), and account management are handled by Clerk; GitHub repository installation is a separate integration.
 
 In one terminal, from `backend`:
 
