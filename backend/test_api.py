@@ -15,7 +15,7 @@ from cryptography.fernet import Fernet
 from urllib.parse import parse_qs, urlsplit
 from datetime import datetime, time, timedelta, timezone
 from sqlalchemy.engine import make_url
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, event as sqlalchemy_event
 from alembic import command
 from alembic.config import Config
 
@@ -89,6 +89,7 @@ class ApiTest(unittest.TestCase):
         with patch.object(main, 'now', return_value=datetime(2026, 12, 2, tzinfo=timezone.utc)):
             ist = self.client.get(f"/api/projects/{project['id']}/summary?days=7&start=2026-12-01&end=2026-12-01&timezone=Asia%2FKolkata")
             utc = self.client.get(f"/api/projects/{project['id']}/summary?days=7&start=2026-12-01&end=2026-12-01")
+            compact = self.client.get(f"/api/projects/{project['id']}/summary?days=7&start=2026-12-01&end=2026-12-01&timezone=Asia%2FKolkata&compact=true")
             invalid = self.client.get(f"/api/projects/{project['id']}/summary?days=7&start=2026-12-01&end=2026-12-01&timezone=America%2FNew_York")
         self.assertEqual(ist.status_code, 200, ist.text)
         self.assertEqual(ist.json()['series'][0]['date'], '2026-12-01')
@@ -99,6 +100,35 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(utc.json()['series'][0]['events'], 2)
         self.assertEqual(utc.json()['series'][0]['visitors'], 2)
         self.assertEqual(invalid.status_code, 422)
+        self.assertEqual(compact.status_code, 200, compact.text)
+        for metric in ('events', 'visitors'):
+            self.assertEqual(compact.json()['metrics'][metric], ist.json()['metrics'][metric])
+        self.assertEqual(compact.json()['series'][0]['events'], 2)
+        self.assertEqual(compact.json()['series'][0]['visitors'], 1)
+        self.assertNotIn('pages', compact.json())
+
+    def test_compact_summary_reduces_queries_and_preserves_ownership(self):
+        self.client.cookies.set('__session', 'token')
+        project = self.client.post('/api/projects', json={'name':'Small chart','domain':'example.com'}, headers={'origin':main.FRONTEND_URL}).json()
+        statements = []
+        def record(connection, cursor, statement, params, context, many):
+            if statement.lstrip().upper().startswith('SELECT'):
+                statements.append(statement)
+        sqlalchemy_event.listen(main.engine, 'before_cursor_execute', record)
+        try:
+            full = self.client.get(f"/api/projects/{project['id']}/summary")
+            full_count = len(statements)
+            statements.clear()
+            compact = self.client.get(f"/api/projects/{project['id']}/summary?compact=true")
+            compact_count = len(statements)
+        finally:
+            sqlalchemy_event.remove(main.engine, 'before_cursor_execute', record)
+        self.assertEqual(full.status_code, 200, full.text)
+        self.assertEqual(compact.status_code, 200, compact.text)
+        self.assertLessEqual(compact_count, full_count - 6)
+        self.assertEqual(compact.json()['metrics']['events'], full.json()['metrics']['events'])
+        self.client.cookies.set('__session', 'token-u2')
+        self.assertEqual(self.client.get(f"/api/projects/{project['id']}/summary?compact=true").status_code, 404)
 
     def test_ai_crawler_key_rotation_and_ingestion_are_deduplicated_and_tenant_scoped(self):
         self.client.cookies.set('__session', 'token')
@@ -795,7 +825,9 @@ class ApiTest(unittest.TestCase):
             iterator = response.body_iterator
             try:
                 ready = await anext(iterator)
-                frame = await asyncio.wait_for(anext(iterator), timeout=10)
+                with patch.object(main.asyncio, 'sleep', new=AsyncMock()) as poll_sleep:
+                    frame = await asyncio.wait_for(anext(iterator), timeout=10)
+                    poll_sleep.assert_awaited_with(10)
                 return ready, frame
             finally:
                 await iterator.aclose()

@@ -24,7 +24,8 @@ bindings = types.SimpleNamespace(HYPERDRIVE=Hyperdrive(),
     CLERK_ISSUER='https://issuer.example',
     CLERK_AUTHORIZED_PARTIES='https://app.example',
     FRONTEND_URL='https://app.example', SHARE_CARD_SECRET='x'*40,
-    ADMIN_CLERK_USER_IDS='user_owner', CLERK_SECRET_KEY='test-only')
+    ADMIN_CLERK_USER_IDS='user_owner', CLERK_SECRET_KEY='test-only',
+    RESEND_API_KEY='test-resend-only', RESEND_FROM_EMAIL='Zappa <hello@example.test>')
 workers = types.ModuleType('workers')
 workers.env = bindings
 workers.WorkerEntrypoint = type('WorkerEntrypoint', (), {})
@@ -48,6 +49,9 @@ assert main.CLERK_ISSUER == 'https://issuer.example'
 assert main.CLERK_AUTHORIZED_PARTIES == ('https://app.example',)
 assert os.environ['SHARE_CARD_SECRET'] == 'x'*40
 assert main.app.state.worker_db_lock is adapter.lock
+assert os.environ['RESEND_API_KEY'] == 'test-resend-only'
+assert os.environ['RESEND_FROM_EMAIL'] == 'Zappa <hello@example.test>'
+assert main.app.state.waitlist_email_send is adapter.send_waitlist_email
 
 # The SQLAlchemy driver hook must read the current request's binding each
 # time, rather than preserving a socket or credentials from module startup.

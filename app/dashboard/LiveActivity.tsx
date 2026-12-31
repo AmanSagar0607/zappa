@@ -29,6 +29,7 @@ export default function LiveActivity({ projectId, range }: { projectId: string; 
   const [historyError, setHistoryError] = useState('');
   const [connection, setConnection] = useState<Connection>('connecting');
   const [paused, setPaused] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
   const [newCount, setNewCount] = useState(0);
   const [eventFilter, setEventFilter] = useState('');
   const [pathFilter, setPathFilter] = useState('');
@@ -37,6 +38,13 @@ export default function LiveActivity({ projectId, range }: { projectId: string; 
   const seen = useRef(new Set<string>());
   const cursor = useRef('');
   const streamRef = useRef<EventSource | null>(null);
+
+  useEffect(() => {
+    const sync = () => setPageVisible(!document.hidden);
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, []);
 
   const addEvents = useCallback((rows: LiveEvent[], countAsNew: boolean) => {
     const fresh: LiveEvent[] = [];
@@ -88,10 +96,10 @@ export default function LiveActivity({ projectId, range }: { projectId: string; 
     let active = true;
     let retryTimer = 0;
     let retries = 0;
-    setConnection(paused ? 'paused' : 'connecting');
+    setConnection(paused || !pageVisible ? 'paused' : 'connecting');
 
     const connect = () => {
-      if (!active || paused) return;
+      if (!active || paused || !pageVisible || document.hidden) return;
       const params = new URLSearchParams({ projectId });
       if (cursor.current) params.set('after', cursor.current);
       const source = new EventSource(`/api/events/stream?${params.toString()}`, { withCredentials: true });
@@ -115,14 +123,14 @@ export default function LiveActivity({ projectId, range }: { projectId: string; 
       });
       source.onerror = () => {
         source.close();
-        if (!active || paused) return;
+        if (!active || paused || !pageVisible || document.hidden) return;
         retries += 1;
         setConnection(retries > 8 ? 'disconnected' : 'reconnecting');
         const delay = Math.min(1000 * (2 ** Math.min(retries - 1, 5)), 30000);
         retryTimer = window.setTimeout(connect, delay);
       };
     };
-    if (!paused) connect();
+    if (!paused && pageVisible) connect();
 
     return () => {
       active = false;
@@ -130,7 +138,7 @@ export default function LiveActivity({ projectId, range }: { projectId: string; 
       streamRef.current?.close();
       streamRef.current = null;
     };
-  }, [addEvents, paused, projectId, range.end, range.start]);
+  }, [addEvents, paused, pageVisible, projectId, range.end, range.start]);
 
   const filteredEvents = events.filter((event) =>
     (!eventFilter || event.name.toLowerCase().includes(eventFilter.toLowerCase())) &&

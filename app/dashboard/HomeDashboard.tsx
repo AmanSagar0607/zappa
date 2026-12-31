@@ -121,11 +121,10 @@ function ProjectTraffic({ projectId, onActivity }: { projectId: string; onActivi
     end: today.format('YYYY-MM-DD'),
     start: today.clone().subtract(6, 'days').format('YYYY-MM-DD'),
     timezone: 'Asia/Kolkata',
+    compact: 'true',
   });
   const key = `/api/projects/${encodeURIComponent(projectId)}/summary?${params}`;
-  const lastRequest = useRef(0);
   const fetchSummary = useCallback((url: string) => {
-    lastRequest.current = Date.now();
     return fetchCardTraffic(url, canFetch);
   }, [canFetch]);
   const { data } = useSWR<CardTraffic>(key, null);
@@ -162,36 +161,11 @@ function ProjectTraffic({ projectId, onActivity }: { projectId: string; onActivi
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!visible) return;
-    let stream: EventSource | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const sync = () => {
-      stream?.close();
-      clearTimeout(timer);
-      if (document.hidden) return;
-      stream = new EventSource(`/api/events/stream?projectId=${encodeURIComponent(projectId)}`, { withCredentials: true });
-      stream.addEventListener('analytics-event', () => {
-        clearTimeout(timer);
-        const wait = Math.max(150, 30_000 - (Date.now() - lastRequest.current));
-        timer = setTimeout(() => {
-          if (!document.hidden && Date.now() - lastRequest.current >= 30_000) void mutate();
-        }, wait);
-      });
-    };
-    sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => {
-      stream?.close();
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', sync);
-    };
-  }, [visible, projectId, mutate]);
   const points = data?.series ?? [];
   const max = Math.max(0, ...points.map((point) => point.visitors));
   const description = points.map((point) => `${point.date}: ${point.visitors} visitors`).join(', ');
   return <div ref={chartRef} className={h.trafficChart}>
-    <span id={`project-traffic-${projectId}`} className={h.visuallyHidden}>{!data ? (error ? 'Traffic unavailable.' : 'Loading traffic.') : `${data.metrics.visitors} visitors and ${data.metrics.events} events in the last 7 IST calendar days. ${description}. ${error ? 'The latest refresh failed.' : 'Updates as live events arrive while visible.'}`}</span>
+    <span id={`project-traffic-${projectId}`} className={h.visuallyHidden}>{!data ? (error ? 'Traffic unavailable.' : 'Loading traffic.') : `${data.metrics.visitors} visitors and ${data.metrics.events} events in the last 7 IST calendar days. ${description}. ${error ? 'The latest refresh failed.' : 'Refreshes every minute while visible.'}`}</span>
     <div className={h.trafficHead}><span>Visitors <small>· last 7 days IST</small></span></div>
     <DataRegion hasData={!!data} loading={isLoading} refreshing={isValidating} error={error ? 'Could not update traffic.' : undefined} retry={() => void mutate()} skeleton={<ChartSkeleton compact />}>
     {!data ? null : points.length === 0 || max === 0 ? <Empty className={h.emptyTraffic}><EmptyHeader><EmptyMedia variant="icon"><BarChart3 aria-hidden="true" /></EmptyMedia><EmptyTitle>No visitors yet</EmptyTitle><EmptyDescription>Visits will appear here once your tracker receives events.</EmptyDescription></EmptyHeader></Empty> : <>

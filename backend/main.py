@@ -43,6 +43,7 @@ import ai_traffic
 from api_keys import ApiKeys
 import ai_traffic_reporting
 import public_sharing
+import waitlist_email
 import admin_identity
 from admin import AdminService
 from crawler_discovery import provider_profile
@@ -316,6 +317,20 @@ async def geoip_update_loop():
         await asyncio.sleep(86400)
 
 
+async def waitlist_email_loop():
+    while True:
+        try:
+            await waitlist_email.process_pending(engine)
+        except Exception:
+            logging.getLogger('zappa.waitlist_email').warning('Waitlist email queue temporarily unavailable')
+        await asyncio.sleep(60)
+
+
+@app.on_event('startup')
+async def start_waitlist_email_scheduler():
+    app.state.waitlist_email_task = asyncio.create_task(waitlist_email_loop())
+
+
 @app.on_event('startup')
 async def migrate_schema_when_enabled():
     if os.getenv('RUN_DB_MIGRATIONS_ON_STARTUP', '').lower() != 'true':
@@ -346,7 +361,7 @@ async def start_geoip_updater():
 
 @app.on_event('shutdown')
 async def stop_retention_scheduler():
-    for task_name in ('retention_task', 'geoip_task'):
+    for task_name in ('retention_task', 'geoip_task', 'waitlist_email_task'):
         task = getattr(app.state, task_name, None)
         if task:
             task.cancel()
@@ -576,7 +591,15 @@ async def join_waitlist(data: WaitlistInput):
     if not limiter.consume('waitlist:' + digest(email), 3, 60):
         raise HTTPException(429, 'Please wait before trying again')
     with engine.begin() as db:
-        db.execute(text('INSERT INTO waitlist_signups (email,consented_at) VALUES (:email,:at) ON CONFLICT (email) DO NOTHING'), {'email':email, 'at':now()})
+        at = now()
+        created = db.execute(text('INSERT INTO waitlist_signups (email,consented_at) VALUES (:email,:at) ON CONFLICT (email) DO NOTHING RETURNING email'), {'email':email, 'at':at}).scalar_one_or_none()
+        if created:
+            waitlist_email.enqueue(db, email, at)
+    try:
+        await waitlist_email.process_pending(engine, getattr(app.state, 'waitlist_email_send', None), email=email, limit=1)
+    except Exception:
+        # The signup and outbox are already committed; retry on the scheduler.
+        logging.getLogger('zappa.waitlist_email').warning('Waitlist email queue temporarily unavailable')
     return {'accepted': True}
 
 class GitHubInstallInput(BaseModel):
@@ -1267,7 +1290,7 @@ def report_window(days, start_date, end_date):
 
 
 @app.get('/api/projects/{project_id}/summary')
-async def summary(project_id: str, days: int = 30, start: date | None = None, end: date | None = None, property: str | None = Query(default=None, max_length=64), value: str | None = Query(default=None, max_length=256), timezone_name: str = Query(default='UTC', alias='timezone'), user=Depends(session_user)):
+async def summary(project_id: str, days: int = 30, start: date | None = None, end: date | None = None, property: str | None = Query(default=None, max_length=64), value: str | None = Query(default=None, max_length=256), timezone_name: str = Query(default='UTC', alias='timezone'), compact: bool = False, user=Depends(session_user)):
     if days not in (7,30,90): raise HTTPException(422, 'Unsupported date range')
     if (property is None) != (value is None): raise HTTPException(422, 'property and value must be provided together')
     if timezone_name not in ('UTC', 'Asia/Kolkata'):
@@ -1298,6 +1321,26 @@ async def summary(project_id: str, days: int = 30, start: date | None = None, en
             params.update(extra)
             previous_params.update(extra)
             source = f'(SELECT e.* FROM events e JOIN event_properties ep ON ep.project_id=e.project_id AND ep.event_id=e.id WHERE {clause}) AS events'
+        if compact:
+            # Project cards only need totals and their sparkline, not the full
+            # report's previous window, sessions and eight breakdown queries.
+            day_expression = "to_char(CAST(occurred_at AS timestamptz) AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD')" if timezone_name == 'Asia/Kolkata' else 'substr(occurred_at,1,10)'
+            rows = db.execute(text(f'''SELECT {day_expression} AS day,
+                COUNT(*) AS events, COUNT(DISTINCT visitor_id) AS visitors
+                FROM {source} WHERE project_id=:id AND occurred_at>=:since AND occurred_at<:until
+                GROUP BY {day_expression} ORDER BY day'''), params).mappings().all()
+            total = db.execute(text(f'''SELECT COUNT(*) AS events,COUNT(DISTINCT visitor_id) AS visitors
+                FROM {source} WHERE project_id=:id AND occurred_at>=:since AND occurred_at<:until'''), params).mappings().one()
+            last_event_at = db.execute(text('SELECT MAX(occurred_at) FROM events WHERE project_id=:id'), {'id':project_id}).scalar()
+            daily = {row['day']: row for row in rows}
+            series = []
+            day = first_day
+            while day <= last_day:
+                row = daily.get(day.isoformat(), {})
+                series.append({'date': day.isoformat(), 'events': int(row.get('events') or 0), 'visitors': int(row.get('visitors') or 0)})
+                day += timedelta(days=1)
+            return {'metrics': {'events': int(total['events']), 'visitors': int(total['visitors'])},
+                    'series': series, 'last_event_at': last_event_at, 'days': days}
         def metric_window(query_params, until=False):
             clause = ' AND occurred_at<:until' if until else ''
             row = db.execute(text(f"SELECT COUNT(*) AS events, SUM(CASE WHEN name='pageview' THEN 1 ELSE 0 END) AS pageviews, COUNT(DISTINCT visitor_id) AS visitors FROM {source} WHERE project_id=:id AND occurred_at>=:since{clause}"), query_params).mappings().one()
@@ -1616,7 +1659,11 @@ async def live_event_stream(request: Request, projectId: str = Query(min_length=
         while time.monotonic() - started < (45 if os.getenv('Zappa_WORKER') else 3000):
             if await request.is_disconnected():
                 break
-            await asyncio.sleep(2)
+            # Ten-second live updates avoid 43,200 DB polls/day per open tab.
+            # Event ingestion and durable cursor replay are unchanged.
+            await asyncio.sleep(10)
+            if await request.is_disconnected():
+                break
             try:
                 if os.getenv('Zappa_WORKER'):
                     async with app.state.worker_db_lock:

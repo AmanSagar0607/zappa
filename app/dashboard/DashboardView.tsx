@@ -1057,8 +1057,8 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
     if ((tab !== 'installation' && !onboarding) || !project || project.last_event_at) return;
     void pollSetup();
     const timer = window.setInterval(() => {
-      void pollSetup();
-    }, 10000);
+      if (!document.hidden) void pollSetup();
+    }, 30_000);
     return () => window.clearInterval(timer);
   }, [tab, onboarding, project?.id, project?.last_event_at, pollSetup]);
 
@@ -1186,19 +1186,34 @@ function AuthenticatedDashboardView({ projectId, initialTab, developerApiOrigin,
     if (!selected || tab !== 'analytics' || activeSection === 'live') return;
 
     let refreshTimer = 0;
+    let lastRefresh = Date.now();
     const params = new URLSearchParams({ projectId: selected });
-    const source = new EventSource(`/api/events/stream?${params.toString()}`);
-    source.addEventListener('analytics-event', () => {
+    let source: EventSource | undefined;
+    const refresh = () => {
+      refreshTimer = 0;
+      if (document.hidden) return;
+      lastRefresh = Date.now();
+      refreshAnalytics();
+      void api<Project[]>('/api/projects').then(setProjects).catch(() => {});
+    };
+    const sync = () => {
+      source?.close();
       window.clearTimeout(refreshTimer);
-      refreshTimer = window.setTimeout(() => {
-        refreshAnalytics();
-        void api<Project[]>('/api/projects').then(setProjects).catch(() => {});
-      }, 350);
-    });
-
+      refreshTimer = 0;
+      if (document.hidden) return;
+      if (Date.now() - lastRefresh >= 30_000) refresh();
+      source = new EventSource(`/api/events/stream?${params.toString()}`);
+      source.addEventListener('analytics-event', () => {
+        if (refreshTimer || document.hidden) return;
+        refreshTimer = window.setTimeout(refresh, Math.max(350, 30_000 - (Date.now() - lastRefresh)));
+      });
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
     return () => {
       window.clearTimeout(refreshTimer);
-      source.close();
+      source?.close();
+      document.removeEventListener('visibilitychange', sync);
     };
   }, [activeSection, refreshAnalytics, selected, tab]);
 

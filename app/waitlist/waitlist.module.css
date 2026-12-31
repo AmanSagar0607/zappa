@@ -287,3 +287,16 @@
 :global([data-theme='dark']) .error { color:#ff9d86; }
 :global([data-theme='dark']) .success { background:#1c3023;border-color:#33543d; }
 :global([data-theme='dark']) .success p { color:#c9e4ce; }
+
+/* Early-access hero form: readable at desktop and mobile sizes. */
+.fieldLabel { font-size:12px !important; }
+.fieldGroup { gap:15px !important; }
+.emailInput { height:48px !important;border-color:var(--waitlist-line) !important; }
+.submit { height:48px !important; }
+.consentCopy label { font-size:12px;line-height:1.5; }
+.consentDescription { font-size:11px !important;line-height:1.65 !important; }
+.message { min-height:0;margin-top:10px;font-size:12px; }
+.message:empty { margin-top:0; }
+.countdownNotice { font-size:10px; }
+:global([data-theme='dark']) .consentCopy label { color:var(--waitlist-ink); }
+@media(max-width:520px) { .inputRow { gap:9px; }.emailInput,.submit { height:48px !important; }.submit{font-size:13px !important;}.consentCopy label{font-size:11px;}.consentDescription{font-size:10px !important;} }
