@@ -18,15 +18,15 @@ Last original snapshot: **2026-12-31 11:47 UTC**. Treat the deployment IDs and o
 | Frontend | Next.js on Vercel, project `zappa` |
 | Vercel project ID | `prj_WqQi6xOGuu57qYBfYI6mXj2l8DIV` |
 | Vercel team ID | `team_jphJWbyfcq7FLmJ10scetDU9` |
-| Current frontend deployment | `dpl_3KA9CLgFrKnEaBvdueiVsPY29bgA`, READY, application commit `d57584f` |
+| Current frontend application deployment | `dpl_294cHPPgCXxExMBUAt769H2MLGH1`, READY, application commit `40cce7a`; later docs-only deployments may supersede it |
 | **Active API** | **Cloudflare Python Worker `crease-api`**, https://crease-api.amansagar0307.workers.dev |
 | Cloudflare account ID | `3bc484137cfa186e8c32b9912fc0b860` |
-| Current API version | `d089b2eb-91ff-46f0-b9a3-0ac5fc59f882` (includes canonical frontend-origin correction) |
+| Current API version | `241b9d4f-b75f-4c18-9dc0-acbb39d32ac7` (email flows and private sending configuration) |
 | Database | Neon PostgreSQL through Cloudflare Hyperdrive |
 | Neon project / branch | `red-truth-68796652` / `br-ancient-king-a1nlqrun` |
 | Database name | `neondb` |
 | Hyperdrive config | `crease-db`, ID `fd58c97c0ec042c3a29cc70abe6696b3`, Worker binding `HYPERDRIVE` |
-| Database migration | `0018_waitlist_email`, already applied in production |
+| Database migration | `0019_email_flows`, already applied in production |
 | Authentication | Clerk; admin access uses exact verified Clerk user IDs in server configuration |
 | Email provider | Resend; sender intended as `Zappa <hello@zappa.in>` |
 
@@ -40,7 +40,7 @@ Use this mapping for current and future email work:
 
 | Email event | Sender / address | Implementation status |
 | --- | --- | --- |
-| Waitlist confirmation | `hello@zappa.in` | Implemented; delivery awaits the configuration blockers below |
+| Waitlist confirmation | `hello@zappa.in` | Implemented; live controlled test confirmed delivered, duplicate prevented |
 | Early access invitation | `hello@zappa.in` | Implemented with admin preview/approval and expiring signup links |
 | Product launch announcement | `hello@zappa.in` | Implemented; requires public access and configured public business mailing address |
 | Waitlist position update | `notifications@zappa.in` | Implemented using recorded signup order and subscribed/uninvited counts |
@@ -48,9 +48,11 @@ Use this mapping for current and future email work:
 
 The existing confirmation uses `RESEND_FROM_EMAIL=Zappa <hello@zappa.in>`. When the other outbound flows are implemented, select their sender explicitly from this policy rather than changing the confirmation's sender globally. This table is a sender policy, not evidence that the planned workflows or mailboxes exist. Do not send launch campaigns, invitations or position updates to existing addresses merely because the mapping is documented. Preserve consent and any unsubscribe requirements for the relevant future workflow; do not invent waitlist positions.
 
-## Immediate next task: enable and verify waitlist email
+## Email follow-up and historical setup reference
 
-### Last verified blockers
+The key/domain blockers in the next subsection were resolved in the 2027-01-01 release; do not recreate configured resources based on this historical snapshot. Read [EMAIL_FLOWS.md](EMAIL_FLOWS.md) for current deployment evidence. The remaining owner configuration is the public mailing address for launch-announcement footers.
+
+### Historical blockers (resolved; preserved for diagnosis)
 
 - Active Cloudflare `crease-api` has `RESEND_FROM_EMAIL=Zappa <hello@zappa.in>` but **no `RESEND_API_KEY` binding**. Both the latest-version API and script settings were checked. The owner's report that a key was added did not match the inspected active Worker configuration.
 - A previously supplied key was rejected by Resend with HTTP 401 during a send check. It was **not** installed or committed. Do not reuse it.
@@ -150,9 +152,9 @@ References: [Resend API keys](https://resend.com/docs/dashboard/api-keys/introdu
 
 ## Known unfinished work / follow-up checks
 
-1. Finish the email key + DNS blockers above, then perform the application-level delivery test.
+1. Set the owner-provided public `EMAIL_POSTAL_ADDRESS` before launch-announcement sends. The email key/DNS blockers are resolved and confirmation/support delivery tests passed; see the email runbook. Validate the authenticated campaign UI with an owner session before sending real batches.
 2. **Admin monitoring expansion is not completed.** Historical Cloudflare error counts, CPU-limit counts, ingestion success rates and durable retention-job history were requested earlier but are not implemented. `CLOUDFLARE_ANALYTICS_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` bindings alone do not constitute a finished feature. Do not claim historical metrics from process-local counters. Current system health explicitly describes its observation limits.
-3. Verify an authenticated `/admin/launch` update end to end. Potential issue identified in source: `app/api/admin/launch/forward.ts` validates same-origin writes but does not forward an `Origin` header, while backend mutation middleware requires `FRONTEND_URL`. Investigate the resulting PATCH behavior and add appropriate tests; do not weaken the origin policy. This was not fixed or confirmed with an authenticated browser during the release.
+3. The launch mutation proxy now forwards the validated `Origin` header; the earlier missing-Origin defect was fixed in `40cce7a`. Keep the strict backend origin policy. An authenticated owner-browser check of settings/campaign controls remains separate from the completed backend/proxy tests.
 4. Monitor real Hyperdrive usage after deployment; no account-wide reduction percentage was measured. The hard daily cap still exists unless the owner changes plans.
 5. Existing tests prove important auth/data boundaries but are not a guarantee that every production feature has been manually exercised.
 

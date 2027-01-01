@@ -2,6 +2,19 @@
 
 This runbook supersedes the older email-setup snapshot in `DEVELOPER_HANDOFF.md`. No private provider key, webhook secret or private forwarding destination belongs in source control.
 
+## Verified production release — 2027-01-01
+
+- Application commit: `40cce7a6bf1619eec2edf768c0e4de9f8d188459` on `main`.
+- Vercel production deployment: `dpl_294cHPPgCXxExMBUAt769H2MLGH1`, READY.
+- Cloudflare API version: `241b9d4f-b75f-4c18-9dc0-acbb39d32ac7`; migration `0019_email_flows` applied.
+- Private sending key, webhook secret and support destination are installed; delivery is enabled. The verified domain has open/click tracking disabled.
+- A live signup using Resend's controlled `delivered@resend.dev` test address returned 202. Its confirmation is `sent`, attempts=1, and Resend reports `delivered`. Repeating the signup did not send a duplicate.
+- That diagnostic member was unsubscribed through the live public endpoint (200), so later campaigns exclude it. Its clearly identifiable test signup remains in admin history; do not interpret it as a new customer or delete unrelated signups.
+- One labelled support-form configuration test was accepted and Resend reports it delivered to the owner-configured inbox. Cloudflare's direct-address forwarding rule was independently inspected and points to that same verified destination.
+- New admin email endpoints reject anonymous requests with 401; unsigned provider webhooks return 400. API health is 200/database connected.
+- No customer invitations, position updates or launch campaigns were sent as part of deployment. Authenticated campaign UI and valid-token Clerk signup remain separate owner-session acceptance checks.
+- **Still required:** owner-provided `EMAIL_POSTAL_ADDRESS`. Launch announcement sending stays blocked until this is configured, a fresh preview is prepared and public access is open.
+
 ## Implemented flows
 
 | Flow | Sender | Trigger |
