@@ -34,6 +34,20 @@ Last inspected: **2026-12-31 11:47 UTC**. Treat this as a dated operational snap
 
 `backend/wrangler.jsonc` currently names `Zappa-api`, which differs from the live Worker `crease-api`. Do not blindly deploy that file's default target or create a replacement Worker. Confirm the intended live Worker and preserve its bindings.
 
+## Owner-approved email sender policy
+
+Use this mapping for current and future email work:
+
+| Email event | Sender / address | Implementation status |
+| --- | --- | --- |
+| Waitlist confirmation | `hello@zappa.in` | Implemented; delivery awaits the configuration blockers below |
+| Early access invitation | `hello@zappa.in` | Planned; no invitation sending flow implemented |
+| Product launch announcement | `hello@zappa.in` | Planned; no launch announcement campaign implemented |
+| Waitlist position update | `notifications@zappa.in` | Planned; no position tracking or update email flow implemented |
+| Customer enquiries | `support@zappa.in` | Intended support address; receiving inbox/routing not configured or verified in this work |
+
+The existing confirmation uses `RESEND_FROM_EMAIL=Zappa <hello@zappa.in>`. When the other outbound flows are implemented, select their sender explicitly from this policy rather than changing the confirmation's sender globally. This table is a sender policy, not evidence that the planned workflows or mailboxes exist. Do not send launch campaigns, invitations or position updates to existing addresses merely because the mapping is documented. Preserve consent and any unsubscribe requirements for the relevant future workflow; do not invent waitlist positions.
+
 ## Immediate next task: enable and verify waitlist email
 
 ### Last verified blockers
