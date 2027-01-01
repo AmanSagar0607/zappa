@@ -44,6 +44,7 @@ from api_keys import ApiKeys
 import ai_traffic_reporting
 import public_sharing
 import waitlist_email
+import business_settings
 import email_flows
 import admin_identity
 from admin import AdminService
@@ -534,7 +535,7 @@ admin_service = AdminService(engine, system_snapshot=lambda: {
 admin_service.install(app, session_user)
 import launch_settings
 launch_settings.install(app, engine, admin_service.require_admin)
-email_flows.install(app, engine, admin_service.require_admin, limiter)
+business_settings.install(app, engine, admin_service.require_admin)
 email_flows.install(app, engine, admin_service.require_admin, limiter)
 
 async def analytics_user(request: Request):

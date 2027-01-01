@@ -15,3 +15,16 @@ test('valid write forwards only the signed session and preserves backend 403',as
   global.fetch=async(url,options)=>{assert.equal(String(url),'https://backend.example/api/admin/launch/settings');assert.equal(options.headers.authorization,'Bearer verified-token');assert.equal(options.cache,'no-store');assert.equal(options.method,'PATCH');return Response.json({detail:'Administrator access required'},{status:403});};
   try{assert.equal((await exportsObject.forward(request('{"waitlist_enabled":false}'),'settings',true)).status,403);}finally{global.fetch=oldFetch;if(oldBackend===undefined)delete process.env.BACKEND_URL;else process.env.BACKEND_URL=oldBackend;}
 });
+
+test('business identity accepts a pending address and bounds exact public fields',async()=>{
+  const oldFetch=global.fetch,oldBackend=process.env.BACKEND_URL;process.env.BACKEND_URL='https://backend.example';
+  const identity={brand_name:'Zappa',legal_operator:'Aman Sagar',postal_address:'',privacy_email:'hello@zappa.in',support_email:'support@zappa.in'};
+  let calls=0;
+  global.fetch=async(url,options)=>{calls++;assert.equal(String(url),'https://backend.example/api/admin/launch/business');assert.equal(options.headers.authorization,'Bearer verified-token');assert.deepEqual(JSON.parse(options.body),identity);return Response.json(identity);};
+  try {
+    assert.equal((await exportsObject.forward(request(JSON.stringify(identity)),'business',true)).status,200);
+    for(const bad of [{...identity,owner_inbox:'private@example.com'},{...identity,brand_name:''},{...identity,privacy_email:'invalid'},{...identity,postal_address:'a'.repeat(1001)},{...identity,support_email:'support@zappa.in\nBcc: other@example.com'}]) assert.equal((await exportsObject.forward(request(JSON.stringify(bad)),'business',true)).status,422);
+    assert.equal((await exportsObject.forward(request('x'.repeat(4097)),'business',true)).status,413);
+    assert.equal(calls,1);
+  } finally {global.fetch=oldFetch;if(oldBackend===undefined)delete process.env.BACKEND_URL;else process.env.BACKEND_URL=oldBackend;}
+});

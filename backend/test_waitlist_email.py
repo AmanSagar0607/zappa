@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 import waitlist_email as mail
+import business_settings
 
 
 class WaitlistEmailTests(unittest.IsolatedAsyncioTestCase):
@@ -32,6 +33,7 @@ class WaitlistEmailTests(unittest.IsolatedAsyncioTestCase):
             with Operations.context(MigrationContext.configure(db)):
                 self.migration.upgrade()
             db.execute(text('ALTER TABLE waitlist_email_outbox ADD COLUMN payload TEXT'))
+            business_settings.business_table.create(db)
         self.environment = patch.dict(os.environ, {'RESEND_API_KEY': 'unit-test-key', 'RESEND_FROM_EMAIL': 'Zappa <hello@example.test>'})
         self.environment.start()
         self.calls = []

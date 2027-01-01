@@ -31,7 +31,7 @@ test('verified customers retain normal site and dashboard access',async()=>{
 });
 test('waitlist, login, APIs and static assets avoid redirect loops',async()=>{
   const gate=load(null,true);
-  for(const path of ['/waitlist','/sign-in','/sign-in/factor-one','/api/waitlist','/logo.svg'])assert.equal((await gate.run(path)).headers.get('x-middleware-next'),'1',path);
+  for(const path of ['/privacy','/api/business-info','/waitlist','/sign-in','/sign-in/factor-one','/api/waitlist','/logo.svg'])assert.equal((await gate.run(path)).headers.get('x-middleware-next'),'1',path);
 });
 test('production mode and a config outage leave public pages available',async()=>{
   for(const gate of [load(null,false),load(null,true,true)])assert.equal((await gate.run('/')).headers.get('x-middleware-next'),'1');

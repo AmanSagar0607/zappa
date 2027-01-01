@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parseaddr
 from uuid import uuid4
 
+import business_settings
 import httpx
 from sqlalchemy import text
 
@@ -48,18 +49,19 @@ def enqueue(db, email, at, manage_token=None):
         (id,email,status,attempts,created_at,next_attempt_at,payload)
         VALUES (:id,:email,'pending',0,:at,:at,:payload) ON CONFLICT (email) DO NOTHING'''),
         {'id': str(uuid4()), 'email': email, 'at': at,
-         'payload':json.dumps(confirmation_payload(email,manage_token)) if manage_token else None})
+         'payload':json.dumps(confirmation_payload(email,manage_token,business_settings.read(db))) if manage_token else None})
 
 
-def confirmation_payload(email,manage_token=None):
+def confirmation_payload(email,manage_token=None,business=None):
     config=configuration()
     sender=config[1] if config else (os.getenv('RESEND_FROM_EMAIL','').strip() or 'Zappa <hello@zappa.in>')
-    payload={'from':sender,'to':[email],'subject':SUBJECT,'html':HTML,'text':TEXT,'reply_to':'support@zappa.in'}
-    if manage_token:
-        base=os.getenv('FRONTEND_URL','https://www.zappa.in').rstrip('/')
-        link=base+'/waitlist/preferences?token='+manage_token
-        payload['text']+='\n\nManage waitlist emails: '+link
-        payload['html']=HTML.replace('</body>',f'<p style="text-align:center;font-size:13px"><a href="{link}">Manage waitlist emails</a></p></body>')
+    business=business or business_settings.DEFAULTS
+    base=os.getenv('FRONTEND_URL','https://www.zappa.in').rstrip('/')
+    link=base+'/waitlist/preferences?token='+manage_token if manage_token else None
+    footer_html,footer_text=business_settings.footer(business,link)
+    payload={'from':sender,'to':[email],'subject':SUBJECT,'html':HTML.replace('</body>',footer_html+'</body>'),
+             'text':TEXT+'\n\n'+footer_text,'reply_to':business['support_email']}
+
     return payload
 
 

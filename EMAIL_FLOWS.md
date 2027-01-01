@@ -136,3 +136,11 @@ SELECT kind,status,last_error,COUNT(*) FROM email_flow_outbox GROUP BY kind,stat
 ```
 
 To check actual delivery, correlate a controlled signup's outbox `resend_message_id` with Resend's email event/status. Repeat the signup and confirm no second welcome. Use a provider-documented test recipient for safe diagnostics, then unsubscribe that diagnostic member from later campaigns. Do not send launch announcements to customers during deployment testing.
+
+## Business identity and email footer
+
+Public identity is stored in `platform_business_settings` (migration `0020_business_identity`). Admin → Launch settings → Public business identity configures brand, legal operator, public privacy/support emails, and optional public mailing address. Defaults: Zappa; Aman Sagar; hello@zappa.in; support@zappa.in; blank address. A blank address is shown as pending only in admin and omitted from public pages and emails. No placeholder is sent. `EMAIL_POSTAL_ADDRESS` is superseded by this central setting.
+
+The public `/privacy` page and new email footers use this identity. The dedicated waitlist host remains active, with the earlier mountain design restored. Authenticated admin GET/PATCH `/api/admin/launch/business` requires platform admin authorization; `/api/business-info` returns only the five deliberately public fields.
+
+All three admin campaign kinds remain blocked while the postal address is missing; the dispatcher checks again before sending queued campaigns. Identity changes invalidate stale campaign previews/queued snapshots so an old address is not sent. New transactional waitlist confirmations and support forwarding remain enabled; Clerk authentication emails are unchanged. Existing provider credentials and sender mailboxes are unchanged. No campaign was sent by this release.

@@ -82,8 +82,8 @@ export default function EmailCampaigns({ waitlistEnabled }: { waitlistEnabled: b
     try { await load(); } catch (error) { setError(error instanceof Error ? error.message : 'Could not refresh email status.'); } finally { setBusy(''); }
   }
   const publicWaitlistEnabled = waitlistEnabled ?? configuration?.waitlist_enabled;
-  const launchBlocked = preview?.kind === 'launch' && (publicWaitlistEnabled || !configuration?.postal_address_configured);
-  const canSend = !!preview && !!configuration?.configured && confirmed && !expired && !launchBlocked && preview.recipient_count > 0 && !busy;
+  const launchBlocked = preview?.kind === 'launch' && publicWaitlistEnabled;
+  const canSend = !!preview && !!configuration?.configured && !!configuration.postal_address_configured && confirmed && !expired && !launchBlocked && preview.recipient_count > 0 && !busy;
 
   return <section className={s.panel} aria-labelledby="email-management-title">
     <div className={s.sectionHead}><div><h2 id="email-management-title">Waitlist emails</h2><p>Prepare a batch, review its recipients, then choose when to send.</p></div><Mail size={18} aria-hidden="true" /></div>
@@ -100,7 +100,7 @@ export default function EmailCampaigns({ waitlistEnabled }: { waitlistEnabled: b
         <p className={e.description}>{descriptions[kind]}</p>
         <p className={e.sender}>From <strong>{configuration.senders[kind]}</strong></p>
         {kind === 'launch' && publicWaitlistEnabled && <p className={e.constraint}>Open public access above before sending a launch announcement.</p>}
-        {kind === 'launch' && !configuration.postal_address_configured && <p className={e.constraint}>Add the public business mailing address in server email settings before sending launch announcements.</p>}
+        {!configuration.postal_address_configured && <p className={e.constraint}>Marketing campaigns are blocked until a complete public mailing address is saved in Business identity above. Transactional waitlist confirmations and support emails remain enabled when sending is configured.</p>}
         <Button variant="outline" disabled={!!busy} onClick={() => void createPreview()}>{busy === 'preview' ? 'Preparing preview…' : 'Preview email and recipients'}<ArrowRight size={14} aria-hidden="true" /></Button>
       </div>
       {preview && <section className={e.preview} aria-labelledby="email-preview-title">

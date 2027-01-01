@@ -1,4 +1,5 @@
 """Explicitly approved email campaigns, unsubscribe and support delivery."""
+import business_settings
 import asyncio
 import html
 import json
@@ -41,7 +42,7 @@ def ensure_member(db, email, at):
     return row or db.execute(text('SELECT manage_token,position FROM waitlist_members WHERE email=:email'),{'email':email}).mappings().one()
 
 
-def render(kind, member):
+def render(kind, member, business=None):
     position = int(member['position'])
     ahead = int(member.get('ahead', 0))
     url = origin()
@@ -59,19 +60,19 @@ def render(kind, member):
             url + '/waitlist', 'Visit Zappa')
     unsubscribe = url + '/waitlist/preferences?token=' + member['manage_token']
     one_click = url + '/api/waitlist/unsubscribe?token=' + member['manage_token']
-    address = os.getenv('EMAIL_POSTAL_ADDRESS', '').strip()
-    footer = 'You joined the Zappa waitlist and opted in to updates.'
-    plain = f'{title}\n\n{body}\n\n{cta}: {link}\n\n{footer}\nUnsubscribe: {unsubscribe}\nSupport: support@zappa.in'
-    if address: plain += '\n' + address
+    business=business or dict(business_settings.DEFAULTS)
+    address=business['postal_address']
+    footer_html,footer_text=business_settings.footer(business,unsubscribe)
+    plain = f'{title}\n\n{body}\n\n{cta}: {link}\n\n{footer_text}\nSupport: {business['support_email']}'
     markup = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{html.escape(SUBJECTS[kind])}</title></head>
     <body style="margin:0;background:#f5f4f0;color:#24231f;font-family:Arial,sans-serif"><table role="presentation" width="100%"><tr><td style="padding:32px 20px">
     <table role="presentation" width="100%" style="max-width:560px;margin:auto;background:white;border-radius:16px"><tr><td style="padding:32px">
     <p style="font-size:22px;font-weight:bold;color:#b84c32">zappa</p><h1 style="font-size:30px;line-height:1.2">{html.escape(title)}</h1>
     <p style="font-size:16px;line-height:1.7">{html.escape(body)}</p><p style="margin:28px 0"><a href="{html.escape(link,quote=True)}" style="color:#a3422d">{cta} →</a></p>
-    <p style="font-size:13px;line-height:1.7;color:#65615b">{footer}<br><a href="{html.escape(unsubscribe,quote=True)}">Unsubscribe</a> · <a href="mailto:support@zappa.in">Contact support</a><br>{html.escape(address)}</p>
+    {footer_html}
     </td></tr></table></td></tr></table></body></html>'''
     return {'from': SENDERS[kind], 'to': [member['email']], 'subject': SUBJECTS[kind], 'text': plain,
-            'html': markup, 'reply_to': 'support@zappa.in', 'headers': {'List-Unsubscribe': '<' + one_click + '>',
+            'html': markup, 'reply_to': business['support_email'], 'headers': {'List-Unsubscribe': '<' + one_click + '>',
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'}}
 
 
@@ -95,6 +96,15 @@ async def process_pending(engine, send=None, *, limit=10):
     accepted = 0
     for job_id in ids:
         with engine.begin() as db:
+            current=db.execute(text('SELECT kind,payload FROM email_flow_outbox WHERE id=:id'),{'id':job_id}).mappings().first()
+            business=business_settings.read(db)
+            if current and current['kind']!='support':
+                address=business['postal_address']
+                if not business_settings.valid_address(address): continue
+                footer_text=business_settings.footer(business)[1].split('\n\n')[0]
+                if footer_text not in json.loads(current['payload']).get('text',''):
+                    db.execute(text("UPDATE email_flow_outbox SET status='cancelled',last_error='business_details_changed' WHERE id=:id AND status IN ('pending','sending')"),{'id':job_id})
+                    continue
             row = db.execute(text("""UPDATE email_flow_outbox SET status='sending',attempts=attempts+1,
                 first_attempt_at=COALESCE(first_attempt_at,:at),next_attempt_at=:lease
                 WHERE id=:id AND status IN ('pending','sending') AND next_attempt_at<=:at
@@ -165,9 +175,10 @@ def install(app, engine, require_admin, limiter):
                 COALESCE(SUM(CASE WHEN o.status='failed' THEN 1 ELSE 0 END),0) AS failed FROM email_campaigns c
                 LEFT JOIN email_flow_outbox o ON o.campaign_id=c.id GROUP BY c.id,c.kind,c.status,c.recipient_count,c.created_at,c.expires_at
                 ORDER BY c.created_at DESC LIMIT 20''')).mappings().all()
+            business=business_settings.read(db)
             enabled=db.execute(text("SELECT waitlist_enabled FROM platform_launch_settings WHERE id='public'")).scalar_one()
         return {'configured':bool(configuration()),'senders':SENDERS,'support_inbox_configured':bool(os.getenv('SUPPORT_INBOX_TO')),
-                'postal_address_configured':bool(os.getenv('EMAIL_POSTAL_ADDRESS')),'waitlist_enabled':bool(enabled),
+                'postal_address_configured':business_settings.valid_address(business['postal_address']),'waitlist_enabled':bool(enabled),
                 'counts':{k:int(v or 0) for k,v in counts.items()},'campaigns':[dict(c) for c in campaigns]}
 
     @router.post('/preview')
@@ -193,7 +204,7 @@ def install(app, engine, require_admin, limiter):
                     proposed=token()
                     db.execute(text('UPDATE waitlist_members SET invite_token=:token WHERE email=:email AND invite_token IS NULL'), {'token':proposed,'email':member['email']})
                     member['invite_token']=db.execute(text('SELECT invite_token FROM waitlist_members WHERE email=:email'),{'email':member['email']}).scalar_one()
-                payload=render(data.kind,member)
+                payload=render(data.kind,member,business_settings.read(db))
                 if example is None: example=payload
                 # Draft jobs belong only to their own campaign. The global event key
                 # is reserved atomically when that campaign is explicitly approved.
@@ -217,14 +228,17 @@ def install(app, engine, require_admin, limiter):
             if not campaign: raise HTTPException(404,'Campaign not found')
             if campaign['status']!='draft': return {'id':campaign_id,'queued':campaign['recipient_count'],'status':campaign['status']}
             if utc(campaign['expires_at'])<at: raise HTTPException(409,'Preview expired; create a fresh preview')
+            business=business_settings.read(db)
+            address=business['postal_address']
+            if not business_settings.valid_address(address): raise HTTPException(409,'Configure a valid public mailing address in Business details before sending campaigns')
             if campaign['kind']=='launch':
-                if not os.getenv('EMAIL_POSTAL_ADDRESS','').strip(): raise HTTPException(409,'Configure the public mailing address before sending launch announcements')
                 if db.execute(text("SELECT waitlist_enabled FROM platform_launch_settings WHERE id='public'")).scalar_one():
                     raise HTTPException(409,'Open public access before announcing the launch')
             event_key={'early_access':'early-access/v1','launch':'launch/v1','position_update':'position/'+utc(campaign['created_at']).date().isoformat()}[campaign['kind']]
             draft=db.execute(text("SELECT * FROM email_flow_outbox WHERE campaign_id=:id AND status='draft'"),{'id':campaign_id}).mappings().all()
-            if campaign['kind']=='launch' and any(os.getenv('EMAIL_POSTAL_ADDRESS','').strip() not in json.loads(r['payload'])['text'] for r in draft):
-                raise HTTPException(409,'The mailing address changed; create a fresh preview')
+            footer_text=business_settings.footer(business)[1].split('\n\n')[0]
+            if any(footer_text not in json.loads(r['payload'])['text'] for r in draft):
+                raise HTTPException(409,'Public business details changed; create a fresh preview')
             queued=0
             for row in draft:
                 # Insert the unique logical delivery; competing previews cannot both send.

@@ -17,7 +17,7 @@ const collectCrawlerRequest = (() => {
   }
 })();
 
-const publicApiPaths = new Set(['/api/events', '/api/ai-crawlers', '/api/waitlist', '/api/waitlist/invitation', '/api/waitlist/unsubscribe', '/api/support', '/api/clerk-webhook', '/api/launch-mode']);
+const publicApiPaths = new Set(['/api/events', '/api/ai-crawlers', '/api/waitlist', '/api/waitlist/invitation', '/api/waitlist/unsubscribe', '/api/support', '/api/clerk-webhook', '/api/launch-mode', '/api/business-info']);
 
 function isPublicApiPath(pathname: string) {
   return publicApiPaths.has(pathname) || pathname === '/api/public/insights' || pathname.startsWith('/api/payment-webhooks/');
@@ -33,7 +33,7 @@ function isProtectedApi(pathname: string) {
 
 async function launchRedirect(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  if (path === '/waitlist' || path === '/waitlist/preferences' || path === '/early-access' || path === '/support' || path.startsWith('/sign-in') || path.startsWith('/api/') || path.startsWith('/admin') || path.startsWith('/_next/') || /\.[a-z0-9]+$/i.test(path)) return;
+  if (path === '/privacy' || path === '/waitlist' || path === '/waitlist/preferences' || path === '/early-access' || path === '/support' || path.startsWith('/sign-in') || path.startsWith('/api/') || path.startsWith('/admin') || path.startsWith('/_next/') || /\.[a-z0-9]+$/i.test(path)) return;
   const backend = process.env.BACKEND_URL;
   const configuredMode = process.env.ZAPPA_LAUNCH_MODE;
   if (configuredMode === 'production') return;

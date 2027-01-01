@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 from svix.webhooks import Webhook
 from email_flow_schema import FLOW_TABLES
 import email_flows as flows
+import business_settings
 
 
 class EmailFlowTests(unittest.TestCase):
@@ -23,6 +24,8 @@ class EmailFlowTests(unittest.TestCase):
             db.execute(text('CREATE TABLE platform_launch_settings(id TEXT PRIMARY KEY,waitlist_enabled BOOLEAN)'))
             db.execute(text("INSERT INTO platform_launch_settings VALUES ('public',1)"))
             for table in FLOW_TABLES: table.create(db)
+            business_settings.business_table.create(db)
+            db.execute(business_settings.business_table.insert().values(id='public',**{**business_settings.DEFAULTS,'postal_address':'12 Test Road, Delhi, India 110001'}))
         self.secret='whsec_'+base64.b64encode(b'unit-test-webhook-signing-key-32bytes').decode()
         self.env=patch.dict(os.environ,{'RESEND_API_KEY':'unit-only','RESEND_FROM_EMAIL':'Zappa <hello@zappa.in>',
             'RESEND_DELIVERY_ENABLED':'true','FRONTEND_URL':'https://www.zappa.in','SUPPORT_INBOX_TO':'owner@example.test',
@@ -119,17 +122,38 @@ class EmailFlowTests(unittest.TestCase):
         self.assertEqual(self.preview().status_code,409)
         self.assertEqual(self.client.post('/api/waitlist/unsubscribe?token='+'f'*64).status_code,404)
 
+    def test_all_campaign_sends_block_without_address_and_pending_jobs_stay_queued(self):
+        self.member()
+        campaigns=[self.preview(kind).json() for kind in ('early_access','position_update','launch')]
+        with self.engine.begin() as db: db.execute(text("UPDATE platform_business_settings SET postal_address=''"))
+        for campaign in campaigns: self.assertEqual(self.approve(campaign).status_code,409)
+        self.assertEqual(self.calls,[])
+        self.assertFalse(self.client.get('/api/admin/launch/emails',headers=self.headers).json()['postal_address_configured'])
+
+    def test_dispatch_rechecks_address_after_campaign_is_approved(self):
+        self.member()
+        campaign=self.preview().json()
+        async def temporary(*args): return 500,'error'
+        self.app.state.waitlist_email_send=temporary
+        self.assertEqual(self.approve(campaign).status_code,200)
+        with self.engine.begin() as db:
+            db.execute(text("UPDATE platform_business_settings SET postal_address=''"))
+            db.execute(text("UPDATE email_flow_outbox SET next_attempt_at=:at WHERE status='pending'"),{'at':datetime.now(timezone.utc)-timedelta(minutes=1)})
+        asyncio.run(flows.process_pending(self.engine,self.send))
+        self.assertEqual(self.calls,[])
+
     def test_launch_requires_public_access_and_postal_address(self):
         self.member()
         campaign=self.preview('launch').json()
         self.assertEqual(self.approve(campaign).status_code,409)
         with self.engine.begin() as db:
             db.execute(text('UPDATE platform_launch_settings SET waitlist_enabled=0'))
-        with patch.dict(os.environ,{'EMAIL_POSTAL_ADDRESS':''}):
-            self.assertEqual(self.approve(campaign).status_code,409)
+        with self.engine.begin() as db: db.execute(text("UPDATE platform_business_settings SET postal_address=''"))
+        self.assertEqual(self.approve(campaign).status_code,409)
+        with self.engine.begin() as db: db.execute(text("UPDATE platform_business_settings SET postal_address='12 Test Road, Delhi, India 110001'"))
         self.assertEqual(self.approve(campaign).status_code,200)
         payload=self.calls[0][0]
-        self.assertIn('Public Business Address',payload['text'])
+        self.assertIn('12 Test Road, Delhi, India 110001',payload['text'])
         self.assertEqual(payload['reply_to'],'support@zappa.in')
         self.assertIn('List-Unsubscribe-Post',payload['headers'])
 
