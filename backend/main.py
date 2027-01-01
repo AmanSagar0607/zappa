@@ -605,7 +605,7 @@ async def join_waitlist(data: WaitlistInput):
     except Exception:
         # The signup and outbox are already committed; retry on the scheduler.
         logging.getLogger('zappa.waitlist_email').warning('Waitlist email queue temporarily unavailable')
-    return {'accepted': True}
+    return {'accepted': True, 'already_registered': not bool(created)}
 
 class GitHubInstallInput(BaseModel):
     repository: str = Field(min_length=3, max_length=200)
@@ -993,7 +993,8 @@ async def limits(request: Request, call_next):
     clerk_webhook_request = request.url.path == '/api/clerk-webhook'
     if request.url.path == '/api/events' and request.method == 'OPTIONS':
         return Response(status_code=204, headers={'Access-Control-Allow-Origin': origin or 'null', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Zappa-Key', 'Vary': 'Origin'})
-    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.url.path not in ('/api/events', '/api/ai-crawlers', '/internal/events', '/internal/events/geo', '/internal/retention', '/api/clerk-webhook', '/api/waitlist/unsubscribe', '/api/email/webhook') and not payment_webhook and origin != FRONTEND_URL:
+    waitlist_origin = origin == 'https://waitlist.zappa.in' and request.url.path in ('/api/waitlist', '/api/support')
+    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.url.path not in ('/api/events', '/api/ai-crawlers', '/internal/events', '/internal/events/geo', '/internal/retention', '/api/clerk-webhook', '/api/waitlist/unsubscribe', '/api/email/webhook') and not payment_webhook and not waitlist_origin and origin != FRONTEND_URL:
         return Response(status_code=403)
     if request.url.path.startswith('/api/projects/') and request.url.path.endswith('/api-keys') and request.method == 'POST':
         peer = request.client.host if request.client else 'unknown'

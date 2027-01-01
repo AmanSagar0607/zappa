@@ -35,11 +35,14 @@ async function launchRedirect(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (path === '/waitlist' || path === '/waitlist/preferences' || path === '/early-access' || path === '/support' || path.startsWith('/sign-in') || path.startsWith('/api/') || path.startsWith('/admin') || path.startsWith('/_next/') || /\.[a-z0-9]+$/i.test(path)) return;
   const backend = process.env.BACKEND_URL;
-  if (!backend) return;
+  const configuredMode = process.env.ZAPPA_LAUNCH_MODE;
+  if (configuredMode === 'production') return;
+  if (!backend && configuredMode !== 'waitlist') return;
   try {
-    const response = await fetch(new URL('/api/launch-mode', backend), { cache: 'no-store', signal: AbortSignal.timeout(2000) });
-    if (response.ok && (await response.json()).waitlist_enabled === true) {
-      const url = request.nextUrl.clone(); url.pathname = '/waitlist'; url.search = '';
+    const response = configuredMode === 'waitlist' ? null : await fetch(new URL('/api/launch-mode', backend), { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+    if (configuredMode === 'waitlist' || (response?.ok && (await response.json()).waitlist_enabled === true)) {
+      const local = ['localhost', '127.0.0.1'].includes(request.nextUrl.hostname);
+      const url = local ? new URL('/waitlist', request.url) : new URL('https://waitlist.zappa.in/');
       return NextResponse.redirect(url);
     }
   } catch { /* Public pages remain available if launch configuration is unavailable. */ }
@@ -48,7 +51,7 @@ async function launchRedirect(request: NextRequest) {
 const clerkProxy = clerkConfigured
   ? clerkMiddleware(async (auth, request) => {
       const pathname = request.nextUrl.pathname;
-      if (process.env.BACKEND_URL && !pathname.startsWith('/api/')) { const session = await auth(); if (!session.userId) { const redirect = await launchRedirect(request); if (redirect) return redirect; } }
+      if ((process.env.BACKEND_URL || process.env.ZAPPA_LAUNCH_MODE) && !pathname.startsWith('/api/')) { const session = await auth(); if (!session.userId) { const redirect = await launchRedirect(request); if (redirect) return redirect; } }
       // Admin handlers perform their own JWT check and preserve explicit 401/403
       // responses instead of Clerk's concealment response for anonymous APIs.
       const adminApi = pathname === '/api/admin' || pathname.startsWith('/api/admin/');
@@ -60,6 +63,7 @@ const clerkProxy = clerkConfigured
       authorizedParties: [
         'https://www.zappa.in',
         'https://zappa.in',
+        'https://waitlist.zappa.in',
         'http://localhost:3000',
       ],
     })
@@ -67,6 +71,17 @@ const clerkProxy = clerkConfigured
 
 export default function proxy(request: NextRequest, event: NextFetchEvent) {
   const pathname = request.nextUrl.pathname;
+  // The dedicated host serves the same waitlist and API, without a redirect loop.
+  if (request.nextUrl.hostname === 'waitlist.zappa.in') {
+    if (pathname === '/' || pathname === '/waitlist') {
+      const url = request.nextUrl.clone(); url.pathname = '/waitlist';
+      return NextResponse.rewrite(url);
+    }
+    if (isProtectedPage(pathname) || pathname.startsWith('/sign-in') || pathname.startsWith('/sign-up')) {
+      const url = new URL(pathname + request.nextUrl.search, 'https://www.zappa.in');
+      return NextResponse.redirect(url);
+    }
+  }
   if (!pathname.startsWith('/api/') && !isProtectedPage(pathname)) {
     collectCrawlerRequest(request, event);
   }
@@ -81,7 +96,7 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
     signInUrl.search = '';
     return NextResponse.redirect(signInUrl);
   }
-  if (process.env.BACKEND_URL) return launchRedirect(request).then(redirect => redirect || NextResponse.next());
+  if (process.env.BACKEND_URL || process.env.ZAPPA_LAUNCH_MODE) return launchRedirect(request).then(redirect => redirect || NextResponse.next());
   return NextResponse.next();
 }
 

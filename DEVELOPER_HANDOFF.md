@@ -284,3 +284,11 @@ GROUP BY status, last_error;
 - “Historical monitoring is complete” when only current-instance observations exist.
 - “The free Hyperdrive cap is removed” after a code optimization.
 - “A key is configured” based solely on its existence in a different provider/account/service.
+
+### Public waitlist host and launch override
+
+Attach `waitlist.zappa.in` to the same Vercel project as `www.zappa.in` (no domain-level redirect). Its root internally renders `/waitlist`. Anonymous visitors to the app are redirected there while waitlist mode is on. Existing authenticated customers and admins retain normal access; the waitlist host sends login/dashboard routes to `www.zappa.in`.
+
+Set server-side Vercel environment variable `ZAPPA_LAUNCH_MODE=waitlist` to force waitlist mode, or `ZAPPA_LAUNCH_MODE=production` to open the app. Vercel environment edits require a new deployment. Remove this override to use Admin → Launch settings for changes without redeploying. Localhost stays on `/waitlist`.
+
+The public signup response includes `already_registered`; repeated submissions retain their original queue place and do not enqueue another welcome email. The UI directs them to the existing confirmation. The backend accepts the dedicated host origin only for public waitlist/support submission, never for authenticated account mutations.

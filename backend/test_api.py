@@ -253,7 +253,8 @@ class ApiTest(unittest.TestCase):
         first = self.client.post('/api/waitlist', json={'email':'  Maker@Example.com ', 'consent':True})
         duplicate = self.client.post('/api/waitlist', json={'email':'maker@example.com', 'consent':True})
         self.assertEqual((first.status_code, duplicate.status_code), (202, 202))
-        self.assertEqual(first.json(), duplicate.json())
+        self.assertEqual(first.json(), {'accepted': True, 'already_registered': False})
+        self.assertEqual(duplicate.json(), {'accepted': True, 'already_registered': True})
         with main.engine.connect() as db:
             rows = db.execute(text('SELECT email,consented_at FROM waitlist_signups')).mappings().all()
         self.assertEqual(len(rows), 1)
@@ -262,6 +263,12 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.post('/api/waitlist', json={'email':'not-an-email', 'consent':True}).status_code, 422)
         self.assertEqual(self.client.post('/api/waitlist', json={'email':'maker2@example.com', 'consent':False}).status_code, 422)
         self.assertEqual(self.client.post('/api/waitlist', json={'email':'', 'consent':True}).status_code, 422)
+
+    def test_waitlist_subdomain_origin_is_scoped_to_public_signup(self):
+        with patch.dict(os.environ, {'RESEND_DELIVERY_ENABLED':'false'}):
+            response = self.client.post('/api/waitlist', json={'email':uuid4().hex+'@example.test','consent':True}, headers={'origin':'https://waitlist.zappa.in'})
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(self.client.post('/api/projects', json={'name':'Blocked','domain':'example.com'}, headers={'origin':'https://waitlist.zappa.in'}).status_code, 403)
 
     def test_project_goals_count_observed_events_and_enforce_ownership(self):
         self.client.headers.update({'origin': main.FRONTEND_URL})

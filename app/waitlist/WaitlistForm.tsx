@@ -2,7 +2,7 @@
 import { Spinner } from '@/components/ui/spinner';
 
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,7 @@ type FormState = 'idle' | 'submitting' | 'success' | 'error';
 export default function WaitlistForm() {
   const [state, setState] = useState<FormState>('idle');
   const [message, setMessage] = useState('');
+  const [alreadyRegistered, setAlreadyRegistered] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,8 +29,9 @@ export default function WaitlistForm() {
         body: JSON.stringify({ email: formData.get('email'), consent: formData.get('consent') === 'on' }),
       });
       if (!response.ok) throw new Error(response.status === 429 ? 'Please wait a moment before trying again.' : 'We couldn’t add you just now. Please try again.');
+      const result: { accepted?: boolean; already_registered?: boolean } = await response.json();
+      setAlreadyRegistered(result.already_registered === true);
       setState('success');
-      setMessage('You’re on the list! We’ll email you when early access opens.');
       form.reset();
     } catch (error) {
       setState('error');
@@ -39,9 +41,12 @@ export default function WaitlistForm() {
 
   if (state === 'success') {
     return (
-      <div className={s.success} role="status">
-        <span className={s.successIcon}><Check aria-hidden="true" /></span>
-        <p>{message}</p>
+      <div className={s.success} role="status" aria-live="polite" aria-atomic="true">
+        <span className={s.successIcon}><MailCheck strokeWidth={1.5} aria-hidden="true" /></span>
+        <div className={s.successCopy}>
+          <h4>{alreadyRegistered ? 'You’re already in the queue.' : 'You’re on the list.'}</h4>
+          <p>{alreadyRegistered ? 'Check your inbox for your Zappa confirmation. Your place is saved—there’s no need to join again.' : 'Check your inbox for your confirmation. We’ll email you when early access opens.'}</p>
+        </div>
       </div>
     );
   }
