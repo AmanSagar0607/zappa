@@ -1,48 +1,26 @@
 import type { ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ShieldCheck, ArrowUpRight, ArrowRight, MousePointer2, ChartNoAxesCombined } from 'lucide-react';
+import { ArrowUpRight, BarChart3, Globe2, LayoutDashboard, MousePointer2, Radio, Settings2, ShieldCheck } from 'lucide-react';
 import ZappaWordmark from '@/app/zappa-wordmark';
 import ThemeToggle from '@/app/theme-toggle';
 import s from './cta-02.module.css';
 
-/* Adapted from Summit Teams by Kedhareswer Naidu (MIT), downloaded with
- * the official 21st CLI. Original source and attribution are retained in
- * /team-management-saas-landing-page/summit-teams-template.
- * Photo is a locally generated original; no external image requests. */
-export function SectionCta({ children, badge, countdown }: { children: ReactNode; badge: string; countdown: ReactNode }) {
-  return <section className={s.stage} aria-labelledby="waitlist-title">
+export function SectionCta({ children, badge }: { children: ReactNode; badge: string; countdown: ReactNode }) {
+  return <section className={s.stage} aria-labelledby="waitlist-title"><div className={s.frame}>
+    <header className={s.nav}>
+      <Link className={s.navBrand} href="/waitlist" aria-label="Zappa home"><span className={s.glyph}><Image src="/brand/zappa-logo.svg" alt="" width={125} height={32} /></span></Link>
+      <nav aria-label="Main navigation"><a href="#product-preview">Product</a><Link href="/docs">Documentation</Link><Link href="/privacy">Privacy</Link></nav>
+      <div className={s.navActions}><ThemeToggle iconOnly /><Link className={s.login} href="/sign-in">Log in</Link><a className={s.navJoin} href="#join-waitlist">Join waitlist <ArrowUpRight size={12} aria-hidden="true" /></a></div>
+    </header>
     <div className={s.hero}>
-      <div className={s.heroFrame}>
-        <div className={s.heroMedia}><Image src="/images/zappa-alpine-sunset.png" alt="" fill priority sizes="100vw" className={s.heroImage} /></div>
-        <div className={s.heroGlow} aria-hidden="true" /><div className={s.heroFade} aria-hidden="true" />
-        <header className={s.nav}>
-          <Link className={s.brand} href="/" aria-label="Zappa home"><ZappaWordmark /></Link>
-          <nav aria-label="Main navigation"><a href="#how-it-works">How it works</a><Link href="/privacy">Privacy</Link><Link href="/docs">Documentation</Link></nav>
-          <div className={s.navActions}><ThemeToggle iconOnly /><Link className={s.dashboard} href="/dashboard/home">Open dashboard <ArrowUpRight size={14} aria-hidden="true" /></Link></div>
-        </header>
-        <div className={s.heroCopy}>
-          <p className={s.eyebrow}>A clearer view of your website <span className={s.eyebrowTag}><i />{badge}</span></p>
-          <h1 id="waitlist-title">Know your audience. Respect their privacy.</h1>
-          <p className={s.heroText}>Cookie-free web analytics, made for the things you build. Less noise. More clarity. A better way forward.</p>
-          <a className={s.heroCta} href="#join-waitlist">Get early access <span><ArrowRight size={16} aria-hidden="true" /></span></a>
-          <p className={s.heroNote}><ShieldCheck size={12} aria-hidden="true" />No cookies. No individual visitor profiles.</p>
-        </div>
-        <a className={s.scrollCue} href="#how-it-works" aria-label="Explore how Zappa works"><span /></a>
-      </div>
+      <div className={s.brandTile} aria-label="Zappa"><span className={s.tileGlyph}><Image src="/brand/zappa-logo.svg" alt="" width={156} height={40} priority /></span></div>
+      <div className={s.heroCopy}><p className={s.eyebrow}>{badge} <span>·</span> Built for the independent web</p><h1 id="waitlist-title"><span><em>Privacy-first</em> Website</span><span>and Product Analytics</span></h1><p className={s.lead}>Understand your visitors, product journeys and revenue without compromising privacy.</p><div id="join-waitlist" className={s.heroForm}>{children}</div></div>
     </div>
-    <section className={s.how} id="how-it-works" aria-labelledby="how-title">
-      <div className={s.howIntro}><p className={s.sectionLabel}>SMALL SCRIPT. CLEARER PICTURE.</p><h2 id="how-title">Built for your next <span>“now I get it.”</span></h2><p>Understand where visits come from and what people find useful, with privacy built in from the start.</p></div>
-      <ol className={s.steps}>
-        <li><span className={s.stepIcon}><MousePointer2 size={20} strokeWidth={1.5} aria-hidden="true" /></span><div><span className={s.stepNumber}>01 / CONNECT</span><h3>Add your website.</h3><p>Connect your domain and install the lightweight tracking script.</p></div></li>
-        <li><span className={s.stepIcon}><ChartNoAxesCombined size={20} strokeWidth={1.5} aria-hidden="true" /></span><div><span className={s.stepNumber}>02 / UNDERSTAND</span><h3>See what’s working.</h3><p>Explore traffic sources, page views and the events that matter to you.</p></div></li>
-        <li><span className={s.stepIcon}><ShieldCheck size={20} strokeWidth={1.5} aria-hidden="true" /></span><div><span className={s.stepNumber}>03 / KEEP IT PRIVATE</span><h3>Leave personal profiles out.</h3><p>Get useful aggregate insights without cookies or individual visitor profiles.</p></div></li>
-      </ol>
-    </section>
-    <section className={s.join} id="join-waitlist" aria-labelledby="join-title">
-      <div className={s.joinCopy}><p className={s.sectionLabel}>EARLY ACCESS</p><h2 id="join-title">A little less noise. A lot more <em>clarity.</em></h2><p>Be first to hear when Zappa opens. We’ll save you a place on the list.</p><div className={s.countdown}>{countdown}</div></div>
-      <div className={s.formPanel}><h3>Join the waitlist</h3><p className={s.formIntro}>For the next thing you’re building.</p>{children}<p className={s.formTrust}><ShieldCheck size={14} aria-hidden="true" />Only occasional updates. Your email stays yours.</p></div>
-    </section>
-    <footer className={s.footer}><Link href="/" aria-label="Zappa home"><ZappaWordmark /></Link><span>For the things you make.</span><div><Link href="/support">Support</Link><Link href="/privacy">Privacy boundaries</Link><Link href="/dashboard/home">Open dashboard <ArrowUpRight size={12} aria-hidden="true" /></Link></div></footer>
-  </section>;
+    <section className={s.previewSection} id="product-preview" aria-labelledby="preview-title"><div className={s.previewCaption}><span id="preview-title">Your analytics, in one place.</span><span>Product preview <span className={s.previewDot} /></span></div><div className={s.preview}>
+      <aside className={s.previewSidebar}><Link className={s.previewBrand} href="/docs" aria-label="Learn about Zappa"><ZappaWordmark /></Link><span className={s.workspace}><Globe2 size={13} aria-hidden="true" />Your website</span><div className={s.previewMenu}><span className={s.selected}><LayoutDashboard size={13} aria-hidden="true" />Overview</span><span><MousePointer2 size={13} aria-hidden="true" />Events</span><span><Radio size={13} aria-hidden="true" />AI traffic</span><span><Settings2 size={13} aria-hidden="true" />Settings</span></div><p><ShieldCheck size={12} aria-hidden="true" />Privacy comes standard.</p></aside>
+      <div className={s.previewMain}><div className={s.previewHeader}><div><p>YOUR WORKSPACE</p><h2>Overview</h2></div><span>Last 30 days</span></div><div className={s.metrics}>{['Visitors','Page views','Events','Bounce rate'].map(label=><div key={label}><span>{label}</span><strong>—</strong></div>)}</div><div className={s.chart}><div><BarChart3 size={19} strokeWidth={1.3} aria-hidden="true" /><h3>A clearer picture starts here.</h3><p>Connect your website to see your analytics.</p></div></div><div className={s.previewBottom}><span>Top pages</span><span>Traffic sources</span><span>Countries</span></div></div>
+    </div></section>
+    <footer className={s.footer}><span>For the things you make.</span><div><Link href="/support">Support</Link><Link href="/privacy">Privacy</Link><Link href="/dashboard/home">Open dashboard <ArrowUpRight size={12} aria-hidden="true" /></Link></div></footer>
+  </div></section>;
 }
