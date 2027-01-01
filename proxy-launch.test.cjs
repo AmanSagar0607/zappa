@@ -36,3 +36,13 @@ test('waitlist, login, APIs and static assets avoid redirect loops',async()=>{
 test('production mode and a config outage leave public pages available',async()=>{
   for(const gate of [load(null,false),load(null,true,true)])assert.equal((await gate.run('/')).headers.get('x-middleware-next'),'1');
 });
+
+test('email preferences, invitation landing and support remain reachable during waitlist mode',async()=>{
+  const gate=load(null,true);
+  for(const path of ['/waitlist/preferences?token=test','/early-access?token=test','/support','/api/support','/api/waitlist/invitation?token=test','/api/waitlist/unsubscribe?token=test']) {
+    assert.equal((await gate.run(path)).headers.get('x-middleware-next'),'1',path);
+  }
+  assert.equal(gate.protections(),0);
+  assert.equal((await gate.run('/dashboard/home')).status,307);
+  assert.equal((await gate.run('/waitlist/not-a-public-page')).status,307);
+});

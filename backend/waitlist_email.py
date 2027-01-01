@@ -32,6 +32,8 @@ HTML = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Youâ
 
 
 def configuration():
+    if os.getenv('RESEND_DELIVERY_ENABLED','true').lower()!='true':
+        return None
     key = os.getenv('RESEND_API_KEY', '').strip()
     sender = os.getenv('RESEND_FROM_EMAIL', '').strip()
     _, address = parseaddr(sender)
@@ -40,12 +42,25 @@ def configuration():
     return key, sender
 
 
-def enqueue(db, email, at):
+def enqueue(db, email, at, manage_token=None):
     """Call in the same transaction as a NEW consented signup; no historical blast."""
     db.execute(text('''INSERT INTO waitlist_email_outbox
-        (id,email,status,attempts,created_at,next_attempt_at)
-        VALUES (:id,:email,'pending',0,:at,:at) ON CONFLICT (email) DO NOTHING'''),
-        {'id': str(uuid4()), 'email': email, 'at': at})
+        (id,email,status,attempts,created_at,next_attempt_at,payload)
+        VALUES (:id,:email,'pending',0,:at,:at,:payload) ON CONFLICT (email) DO NOTHING'''),
+        {'id': str(uuid4()), 'email': email, 'at': at,
+         'payload':json.dumps(confirmation_payload(email,manage_token)) if manage_token else None})
+
+
+def confirmation_payload(email,manage_token=None):
+    config=configuration()
+    sender=config[1] if config else (os.getenv('RESEND_FROM_EMAIL','').strip() or 'Zappa <hello@zappa.in>')
+    payload={'from':sender,'to':[email],'subject':SUBJECT,'html':HTML,'text':TEXT,'reply_to':'support@zappa.in'}
+    if manage_token:
+        base=os.getenv('FRONTEND_URL','https://www.zappa.in').rstrip('/')
+        link=base+'/waitlist/preferences?token='+manage_token
+        payload['text']+='\n\nManage waitlist emails: '+link
+        payload['html']=HTML.replace('</body>',f'<p style="text-align:center;font-size:13px"><a href="{link}">Manage waitlist emails</a></p></body>')
+    return payload
 
 
 async def resend_request(payload, key, idempotency_key):
@@ -85,7 +100,7 @@ async def process_pending(engine, send=None, *, email=None, limit=10):
                 attempts=attempts+1,first_attempt_at=COALESCE(first_attempt_at,:at),
                 next_attempt_at=:lease WHERE id=:id AND
                 (status='pending' OR status='sending') AND next_attempt_at<=:at
-                RETURNING id,email,attempts,first_attempt_at'''),
+                RETURNING id,email,attempts,first_attempt_at,payload'''),
                 {'id': job_id, 'at': at, 'lease': at + timedelta(minutes=5)}).mappings().first()
         if row is None:
             continue
@@ -93,7 +108,7 @@ async def process_pending(engine, send=None, *, email=None, limit=10):
         if row['attempts'] <= 5 and at - utc(row['first_attempt_at']) < timedelta(hours=23):
             try:
                 code, body = await asyncio.wait_for(send(
-                    {'from': sender, 'to': [row['email']], 'subject': SUBJECT, 'html': HTML, 'text': TEXT},
+                    json.loads(row['payload']) if row['payload'] else confirmation_payload(row['email']),
                     key, 'waitlist-welcome/' + row['id']), timeout=6)
                 data = json.loads(body) if 200 <= code < 300 else {}
                 if 200 <= code < 300 and isinstance(data, dict) and isinstance(data.get('id'), str) and data['id']:
@@ -121,4 +136,5 @@ async def process_pending(engine, send=None, *, email=None, limit=10):
                  'sent_at': at if status == 'sent' else None})
         if error:
             log.warning('Waitlist confirmation %s: %s', status, error)
+        if status=='pending': break  # Retry later instead of blocking all request-scoped DB users.
     return accepted

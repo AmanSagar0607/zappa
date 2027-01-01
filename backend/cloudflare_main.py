@@ -102,7 +102,7 @@ def configure_environment(bindings):
     for key in ('FRONTEND_URL', 'PUBLIC_API_URL', 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET', 'GITHUB_APP_SLUG', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET', 'GITHUB_APP_TOKEN_KEY', 'Zappa_PUBLIC_ORIGIN', 'COOKIE_SECURE', 'VERCEL_INTEGRATION_SLUG', 'VERCEL_INTEGRATION_CLIENT_ID', 'VERCEL_INTEGRATION_CLIENT_SECRET', 'VERCEL_TOKEN_KEY', 'CLERK_ISSUER', 'CLERK_JWKS_URL', 'CLERK_AUTHORIZED_PARTIES', 'CLERK_WEBHOOK_SECRET', 'GEO_FORWARD_SECRET', 'GEO_CF_HMAC_SECRET', 'SHARE_CARD_SECRET', 'ADMIN_CLERK_USER_IDS', 'CLERK_SECRET_KEY'):
         value = getattr(bindings, key, None)
         if value is not None: os.environ[key] = str(value)
-    for key in ('RESEND_API_KEY', 'RESEND_FROM_EMAIL'):
+    for key in ('RESEND_API_KEY', 'RESEND_FROM_EMAIL', 'RESEND_WEBHOOK_SECRET', 'RESEND_DELIVERY_ENABLED', 'SUPPORT_INBOX_TO', 'EMAIL_POSTAL_ADDRESS'):
         value = getattr(bindings, key, None)
         if value is not None: os.environ[key] = str(value)
 
@@ -210,9 +210,12 @@ class Default(WorkerEntrypoint):
             import main
             try:
                 await main.waitlist_email.process_pending(main.engine, send_waitlist_email, limit=20)
+                await main.email_flows.process_pending(main.engine, send_waitlist_email, limit=10)
             except Exception:
                 import logging
                 logging.getLogger('zappa.waitlist_email').warning('Waitlist email queue temporarily unavailable')
+            if str(getattr(controller,'cron','')) == '*/5 * * * *':
+                return  # Email-only tick; do not run retention or directory sync.
             # The existing midnight retention trigger remains unchanged. A
             # separate hourly trigger reconciles registrations without running
             # customer retention more often.

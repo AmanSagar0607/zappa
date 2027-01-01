@@ -54,6 +54,8 @@ class ApiTest(unittest.TestCase):
         self._verifier_patch = patch.object(main, 'verify_clerk_token', side_effect=lambda token: self._verified_claims[token] if token in self._verified_claims else (_ for _ in ()).throw(__import__('fastapi').HTTPException(401, 'Invalid test token')))
         self._verifier_patch.start()
         with main.engine.begin() as db:
+            for table in ('email_webhook_receipts','email_flow_outbox','email_campaigns','support_enquiries','waitlist_members','waitlist_email_outbox'):
+                db.execute(text('DELETE FROM '+table))
             for table in ('clerk_webhook_receipts', 'admin_identity_sync', 'api_key_audit', 'api_keys', 'ai_crawler_requests', 'geo_forward_replays', 'waitlist_signups', 'rate_limits', 'project_goals', 'event_properties', 'project_property_keys', 'analytics_sessions', 'events', 'project_repositories', 'project_vercel', 'vercel_connections', 'github_connections', 'projects', 'clerk_profiles'): db.execute(text('DELETE FROM '+table))
 
     def tearDown(self):
@@ -63,6 +65,24 @@ class ApiTest(unittest.TestCase):
     def verify_project(self, project_id):
         with main.engine.begin() as db:
             db.execute(text('UPDATE projects SET verified_at=:at WHERE id=:id'), {'at':main.stamp(main.now()),'id':project_id})
+
+    def test_waitlist_confirmation_and_preference_metadata_commit_together(self):
+        email=uuid4().hex+'@example.test'
+        payload={'email':email,'consent':True}
+        headers={'origin':main.FRONTEND_URL}
+        with patch.dict(os.environ,{'RESEND_DELIVERY_ENABLED':'false'}):
+            self.assertEqual(self.client.post('/api/waitlist',json=payload,headers=headers).status_code,202)
+            self.assertEqual(self.client.post('/api/waitlist',json=payload,headers=headers).status_code,202)
+        with main.engine.connect() as db:
+            member=db.execute(text('SELECT * FROM waitlist_members WHERE email=:email'),{'email':email}).mappings().one()
+            job=db.execute(text('SELECT * FROM waitlist_email_outbox WHERE email=:email'),{'email':email}).mappings().one()
+        self.assertEqual(job['status'],'pending')
+        self.assertIn(member['manage_token'],job['payload'])
+        self.assertGreater(member['position'],0)
+        # Signed opaque preference token authorizes one-click unsubscribe, not a session cookie.
+        response=self.client.post('/api/waitlist/unsubscribe?token='+member['manage_token'])
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(self.client.post('/api/support',json={'email':email,'subject':'Help','message':'Hello','consent':True},headers={'origin':'https://evil.example'}).status_code,403)
 
     def signed_geo_request(self, project_id, write_key, event_id, country='IN', region_code='KA', city='Bengaluru', nonce=None):
         from uuid import uuid4

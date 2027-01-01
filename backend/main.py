@@ -44,6 +44,7 @@ from api_keys import ApiKeys
 import ai_traffic_reporting
 import public_sharing
 import waitlist_email
+import email_flows
 import admin_identity
 from admin import AdminService
 from crawler_discovery import provider_profile
@@ -321,6 +322,7 @@ async def waitlist_email_loop():
     while True:
         try:
             await waitlist_email.process_pending(engine)
+            await email_flows.process_pending(engine)
         except Exception:
             logging.getLogger('zappa.waitlist_email').warning('Waitlist email queue temporarily unavailable')
         await asyncio.sleep(60)
@@ -532,6 +534,8 @@ admin_service = AdminService(engine, system_snapshot=lambda: {
 admin_service.install(app, session_user)
 import launch_settings
 launch_settings.install(app, engine, admin_service.require_admin)
+email_flows.install(app, engine, admin_service.require_admin, limiter)
+email_flows.install(app, engine, admin_service.require_admin, limiter)
 
 async def analytics_user(request: Request):
     credential = api_credentials.optional(request, 'analytics:read', request.path_params.get('project_id'))
@@ -594,7 +598,8 @@ async def join_waitlist(data: WaitlistInput):
         at = now()
         created = db.execute(text('INSERT INTO waitlist_signups (email,consented_at) VALUES (:email,:at) ON CONFLICT (email) DO NOTHING RETURNING email'), {'email':email, 'at':at}).scalar_one_or_none()
         if created:
-            waitlist_email.enqueue(db, email, at)
+            member=email_flows.ensure_member(db,email,at)
+            waitlist_email.enqueue(db, email, at,manage_token=member['manage_token'])
     try:
         await waitlist_email.process_pending(engine, getattr(app.state, 'waitlist_email_send', None), email=email, limit=1)
     except Exception:
@@ -988,7 +993,7 @@ async def limits(request: Request, call_next):
     clerk_webhook_request = request.url.path == '/api/clerk-webhook'
     if request.url.path == '/api/events' and request.method == 'OPTIONS':
         return Response(status_code=204, headers={'Access-Control-Allow-Origin': origin or 'null', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Zappa-Key', 'Vary': 'Origin'})
-    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.url.path not in ('/api/events', '/api/ai-crawlers', '/internal/events', '/internal/events/geo', '/internal/retention', '/api/clerk-webhook') and not payment_webhook and origin != FRONTEND_URL:
+    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and request.url.path not in ('/api/events', '/api/ai-crawlers', '/internal/events', '/internal/events/geo', '/internal/retention', '/api/clerk-webhook', '/api/waitlist/unsubscribe', '/api/email/webhook') and not payment_webhook and origin != FRONTEND_URL:
         return Response(status_code=403)
     if request.url.path.startswith('/api/projects/') and request.url.path.endswith('/api-keys') and request.method == 'POST':
         peer = request.client.host if request.client else 'unknown'

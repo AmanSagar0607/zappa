@@ -43,6 +43,6 @@ export function SectionCta({ children, badge, countdown }: { children: ReactNode
       <div className={s.joinCopy}><p className={s.sectionLabel}>EARLY ACCESS</p><h2 id="join-title">A little less noise. A lot more <em>clarity.</em></h2><p>Be first to hear when Zappa opens. We’ll save you a place on the list.</p><div className={s.countdown}>{countdown}</div></div>
       <div className={s.formPanel}><h3>Join the waitlist</h3><p className={s.formIntro}>For the next thing you’re building.</p>{children}<p className={s.formTrust}><ShieldCheck size={14} aria-hidden="true" />Only occasional updates. Your email stays yours.</p></div>
     </section>
-    <footer className={s.footer}><Link href="/" aria-label="Zappa home"><ZappaWordmark /></Link><span>For the things you make.</span><div><Link href="/docs#privacy-boundaries">Privacy boundaries</Link><Link href="/dashboard/home">Open dashboard <ArrowUpRight size={12} aria-hidden="true" /></Link></div></footer>
+    <footer className={s.footer}><Link href="/" aria-label="Zappa home"><ZappaWordmark /></Link><span>For the things you make.</span><div><Link href="/support">Support</Link><Link href="/docs#privacy-boundaries">Privacy boundaries</Link><Link href="/dashboard/home">Open dashboard <ArrowUpRight size={12} aria-hidden="true" /></Link></div></footer>
   </section>;
 }

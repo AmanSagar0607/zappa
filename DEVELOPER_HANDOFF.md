@@ -1,13 +1,13 @@
 # Zappa developer handoff
 
-Last inspected: **2026-12-31 11:47 UTC**. Treat this as a dated operational snapshot; recheck live configuration before changing it.
+Last original snapshot: **2026-12-31 11:47 UTC**. Treat the deployment IDs and original email blockers below as historical. **For the 2027-01-01 email-flow implementation and current verified DNS/provider setup, read [EMAIL_FLOWS.md](EMAIL_FLOWS.md) first.** The Cloudflare zone is now active, the Resend domain has a new ID, and the lifecycle flows are implemented. Recheck live configuration before changing it.
 
 ## Start here
 
 1. Read this file, [README.md](README.md) and [AGENTS.md](AGENTS.md).
 2. Pull `main` from https://github.com/AmanSagar0607/Zappa.
 3. The latest application release covered here is **`d57584f31e862e1966f2292ea10ab97649ad91ca`**. This handoff is a later documentation-only commit.
-4. The UI redesign, query optimizations and waitlist-email code are deployed. **Actual email sending is not operational yet**; see the immediate blockers below.
+4. The UI redesign and query optimizations are deployed. Lifecycle email implementation/configuration is described in the newer [email runbook](EMAIL_FLOWS.md), which supersedes the original setup blockers below.
 5. Never copy credentials from an old conversation into code. Obtain current credentials through the owner's secret manager/provider dashboards. No password or private API key belongs in this handoff.
 
 ## Production map
@@ -41,10 +41,10 @@ Use this mapping for current and future email work:
 | Email event | Sender / address | Implementation status |
 | --- | --- | --- |
 | Waitlist confirmation | `hello@zappa.in` | Implemented; delivery awaits the configuration blockers below |
-| Early access invitation | `hello@zappa.in` | Planned; no invitation sending flow implemented |
-| Product launch announcement | `hello@zappa.in` | Planned; no launch announcement campaign implemented |
-| Waitlist position update | `notifications@zappa.in` | Planned; no position tracking or update email flow implemented |
-| Customer enquiries | `support@zappa.in` | Intended support address; receiving inbox/routing not configured or verified in this work |
+| Early access invitation | `hello@zappa.in` | Implemented with admin preview/approval and expiring signup links |
+| Product launch announcement | `hello@zappa.in` | Implemented; requires public access and configured public business mailing address |
+| Waitlist position update | `notifications@zappa.in` | Implemented using recorded signup order and subscribed/uninvited counts |
+| Customer enquiries | `support@zappa.in` | Support form implemented; existing Cloudflare forwarding to the owner's verified destination confirmed |
 
 The existing confirmation uses `RESEND_FROM_EMAIL=Zappa <hello@zappa.in>`. When the other outbound flows are implemented, select their sender explicitly from this policy rather than changing the confirmation's sender globally. This table is a sender policy, not evidence that the planned workflows or mailboxes exist. Do not send launch campaigns, invitations or position updates to existing addresses merely because the mapping is documented. Preserve consent and any unsubscribe requirements for the relevant future workflow; do not invent waitlist positions.
 

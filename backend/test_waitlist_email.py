@@ -31,6 +31,7 @@ class WaitlistEmailTests(unittest.IsolatedAsyncioTestCase):
             db.execute(text('CREATE TABLE waitlist_signups(email VARCHAR(254) PRIMARY KEY,consented_at TIMESTAMP NOT NULL)'))
             with Operations.context(MigrationContext.configure(db)):
                 self.migration.upgrade()
+            db.execute(text('ALTER TABLE waitlist_email_outbox ADD COLUMN payload TEXT'))
         self.environment = patch.dict(os.environ, {'RESEND_API_KEY': 'unit-test-key', 'RESEND_FROM_EMAIL': 'Zappa <hello@example.test>'})
         self.environment.start()
         self.calls = []
@@ -174,6 +175,7 @@ class WaitlistEmailTests(unittest.IsolatedAsyncioTestCase):
         app.state.waitlist_email_send = self.send
         namespace = {'app': app, 'BaseModel': BaseModel, 'Field': Field, 'HTTPException': HTTPException,
             'engine': self.engine, 'text': text, 'waitlist_email': mail, 're': re, 'logging': logging,
+            'email_flows': SimpleNamespace(ensure_member=lambda *args: {'manage_token':'a'*64}),
             'now': lambda: datetime.now(timezone.utc), 'digest': lambda value: value,
             'limiter': SimpleNamespace(consume=lambda *args: True)}
         exec(compile(ast.Module(body=nodes, type_ignores=[]), 'main_waitlist_route', 'exec'), namespace)
